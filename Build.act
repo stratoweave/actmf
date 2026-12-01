@@ -3,8 +3,8 @@ fingerprint = 0xd83bc819e616c7be
 dependencies = {
     "yang": (
         repo_url="https://github.com/stratoweave/acton-yang.git",
-        url="https://github.com/stratoweave/acton-yang/archive/cd025350ffd617192ea9bc643c6fe477301b4243.zip",
-        hash="N-V-__8AAFSeKwBP-s07UaV3MX2VZbnz2HAjUGU2LjERcVqN"
+        url="https://github.com/stratoweave/acton-yang/archive/56724c64543401c6422854b9e248c2e77f0a9a1e.zip",
+        hash="N-V-__8AALibHwAjzqndhu3wLsj3aTrRdgp6I6IB-p7Zgkoc"
     )
 }
 zig_dependencies = {}

@@ -318,6 +318,7 @@ def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, serv
     multiple = service_id is None
     requested_service_id = service_id
     services_json = []
+    tmf_spec = cfs.services_from_schema(top_schema)
 
     services = layer_config.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
@@ -326,10 +327,13 @@ def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, serv
             sid = get_child_str(s, _q("id"))
             if not multiple and requested_service_id != sid:
                 continue
+            sid_segments = _split_xpath_segments(sid)
+            spec_id = cfs.service_specification_id_from_path([_parse_xpath_segment(segment).name for segment in sid_segments])
+            if spec_id not in tmf_spec:
+                raise ValueError("Invalid service id {sid}: {spec_id} is not a service specification")
             service = Service.from_gdata(s)
             _derive_feature_relationships(service.feature)
             config = layer_config
-            sid_segments = _split_xpath_segments(sid)
             for path_element in sid_segments[:-1]:
                 parsed = _parse_xpath_segment(path_element)
                 # TODO: include namespace qualifier in service id path (like in JSON, module name)
@@ -2575,10 +2579,14 @@ def _test_get_json_netinfra_router():
     yang-version "1.1";
     namespace "http://example.com/netinfra";
     prefix "ni";
+    import ietf-yang-tmf-map {
+        prefix tmf;
+    }
 
     container netinfra {
         list router {
             key "name";
+            tmf:cfs-service "Router";
             leaf name {
                 type string;
             }
@@ -2586,7 +2594,7 @@ def _test_get_json_netinfra_router():
     }
 }
     """
-    top_schema = yang.compile([yang_schema])
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
     layer_config = ygdata.Container({
         ygdata.Id("http://example.com/netinfra", "netinfra"): ygdata.Container({
             ygdata.Id("http://example.com/netinfra", "router"): ygdata.List(
@@ -2819,15 +2827,20 @@ def _test_get_json_edge_device_access_interface_vlan():
     yang_schema = r"""module edge {
   namespace "http://example.com/edge";
   prefix edge;
+  import ietf-yang-tmf-map {
+    prefix tmf;
+  }
 
     list edge-device {
         key "device-name";
+        tmf:cfs-service "Edge Device";
         leaf device-name {
             type string;
             description "Name of the edge device";
         }
         list access-interface {
             key "interface-name";
+            tmf:cfs-service "Access Interface";
             leaf interface-name {
                 type string;
                 description "Name of the access interface";
@@ -2838,6 +2851,7 @@ def _test_get_json_edge_device_access_interface_vlan():
             }
             list vlan {
                 key "vlan-id";
+                tmf:cfs-service "VLAN";
                 leaf vlan-id {
                     type uint16;
                     description "VLAN Identifier";
@@ -2846,7 +2860,7 @@ def _test_get_json_edge_device_access_interface_vlan():
         }
     }
 }"""
-    top_schema = yang.compile([yang_schema])
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
     layer_config = ygdata.Container({
         ygdata.Id("http://example.com/edge", "edge-device"): ygdata.List(
             [ygdata.Id("http://example.com/edge", "device-name")],
@@ -3520,10 +3534,14 @@ def _test_get_json_compound_router_key():
     yang-version "1.1";
     namespace "http://example.com/netinfra";
     prefix "ni";
+    import ietf-yang-tmf-map {
+        prefix tmf;
+    }
 
     container netinfra {
         list router {
             key "region name";
+            tmf:cfs-service "Router";
             leaf region {
                 type string;
             }
@@ -3534,7 +3552,7 @@ def _test_get_json_compound_router_key():
     }
 }
     """
-    top_schema = yang.compile([yang_schema])
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
     service_id = "/netinfra/router[region='eu-west'][name='ams-core-1']"
     layer_config = ygdata.Container({
         ygdata.Id("http://example.com/netinfra", "netinfra"): ygdata.Container({
@@ -3605,3 +3623,71 @@ def _test_get_json_compound_router_key():
     if data is not None:
         return std.json.encode(data, pretty=True)
     return ""
+
+def _test_get_json_service_id_outside_service_specification():
+    """The stored id of a service can lead to a list entry that is not of a
+    service specification, here next to the router list or at the top
+    level. Reading the service is then an error."""
+    yang_schema = r"""module netinfra {
+    yang-version "1.1";
+    namespace "http://example.com/netinfra";
+    prefix "ni";
+    import ietf-yang-tmf-map {
+        prefix tmf;
+    }
+
+    container netinfra {
+        list router {
+            key "name";
+            tmf:cfs-service "Router";
+            leaf name {
+                type string;
+            }
+        }
+        list credential {
+            key "name";
+            leaf name {
+                type string;
+            }
+            leaf secret {
+                type string;
+            }
+        }
+    }
+    list account {
+        key "name";
+        leaf name {
+            type string;
+        }
+        leaf secret {
+            type string;
+        }
+    }
+}
+    """
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    ni = "http://example.com/netinfra"
+    secret = ygdata.Container({ygdata.Id(ni, "name"): ygdata.Leaf("a"), ygdata.Id(ni, "secret"): ygdata.Leaf("hidden")})
+    for service_id in ["/netinfra/credential[name='a']", "/account[name='a']"]:
+        service = Service.from_json({"id": service_id, "serviceCharacteristic": [{"id": "secret", "name": "secret"}], "serviceSpecification": {"id": "/netinfra/router"}})
+        layer_config = ygdata.Container({
+            ygdata.Id(ni, "netinfra"): ygdata.Container({
+                ygdata.Id(ni, "credential"): ygdata.List([ygdata.Id(ni, "name")], elements=[secret])
+            }),
+            ygdata.Id(ni, "account"): ygdata.List([ygdata.Id(ni, "name")], elements=[secret]),
+            _q("tmf-store"): ygdata.Container({
+                _q("tmf640"): ygdata.Container({
+                    _q("service"): ygdata.List([_q("id")], elements=[service.to_gdata()])
+                }, ns=_NS_TMF, module='stratoweave-tmf')
+            })
+        })
+        try:
+            get_service_list_json(layer_config, top_schema)
+            testing.error("The service list reads {service_id}")
+        except ValueError:
+            pass
+        try:
+            get_service_json(layer_config, top_schema, service_id)
+            testing.error("The service reads {service_id}")
+        except ValueError:
+            pass

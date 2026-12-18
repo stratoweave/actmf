@@ -1,7 +1,7 @@
 [
     {
-        "id": "/netinfra/router",
-        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fnetinfra%2Frouter",
+        "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
         "description": "Network Infrastructure Router Service Specification",
         "isBundle": false,
         "lastUpdate": "2025-11-01T00:00:00",
@@ -10,7 +10,7 @@
         "version": "2025-11-01",
         "specCharacteristic": [
             {
-                "id": "region",
+                "id": "7a5bc71d-ae17-3954-8ca6-2f2f91b88dfc",
                 "configurable": true,
                 "description": "Router region",
                 "extensible": false,
@@ -25,7 +25,7 @@
                 "@type": "CharacteristicSpecification"
             },
             {
-                "id": "name",
+                "id": "67723c64-5f66-39cd-8e72-91ace8acdd21",
                 "configurable": true,
                 "description": "Name of the router",
                 "extensible": false,
@@ -40,7 +40,7 @@
                 "@type": "CharacteristicSpecification"
             },
             {
-                "id": "vendor",
+                "id": "60e18c95-87eb-33c4-9158-fa961e1e9a93",
                 "configurable": true,
                 "description": "Vendor of the router",
                 "extensible": false,

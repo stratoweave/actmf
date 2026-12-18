@@ -1,12 +1,15 @@
 import std.json
 import testing
-import std.uri
+import tmf_ids
 
 import cfs
 import tmf_yang
 import yang
-import yang.gdata as ygdata
 import yang.schema as yschema
+
+
+_CATALOG = tmf_ids.catalog_id("serviceCatalog", "default")
+_CATEGORY = tmf_ids.catalog_id("serviceCategory", "default")
 
 
 def _compact_tmf_json(data: ?value) -> ?value:
@@ -40,20 +43,20 @@ def _compact_tmf_json_list(data: list[dict[str, ?value]]) -> list[dict[str, ?val
 
 def _get_service_catalog_json(catalog_id: ?str = None) -> ?value:
         multiple = catalog_id is None
-        if not multiple and catalog_id != "default":
+        if catalog_id is not None and catalog_id.lower() != _CATALOG:
             return None
 
         catalog = ServiceCatalog(
-            id="default",
-            href="/tmf-api/serviceCatalogManagement/v4/serviceCatalog/default",
+            id=_CATALOG,
+            href="/tmf-api/serviceCatalogManagement/v4/serviceCatalog/{_CATALOG}",
             description="Default Service Catalog",
             lastUpdate="2025-11-01T00:00:00",
             lifecycleStatus="active",
             name="Default Service Catalog",
             version="2025-11-01",
             category=[ServiceCategoryRef(
-                id="default",
-                href="/tmf-api/serviceCatalogManagement/v4/serviceCategory/default",
+                id=_CATEGORY,
+                href="/tmf-api/serviceCatalogManagement/v4/serviceCategory/{_CATEGORY}",
                 name="Default Service Category",
                 version="2025-11-01",
                 type="ServiceCategoryRef",
@@ -85,12 +88,12 @@ def get_service_catalog_list_json() -> list[dict[str, ?value]]:
 def _get_service_category_json(top_schema: yschema.DRoot, category_id: ?str = None) -> ?value:
     tmf_spec = cfs.services_from_schema(top_schema)
     multiple = category_id is None
-    if not multiple and category_id != "default":
+    if category_id is not None and category_id.lower() != _CATEGORY:
         return None
 
     category = ServiceCategory(
-        id="default",
-        href="/tmf-api/serviceCatalogManagement/v4/serviceCategory/default",
+        id=_CATEGORY,
+        href="/tmf-api/serviceCatalogManagement/v4/serviceCategory/{_CATEGORY}",
         description="Default Service Category",
         isRoot=True,
         lastUpdate="2025-11-01T00:00:00",
@@ -106,10 +109,10 @@ def _get_service_category_json(top_schema: yschema.DRoot, category_id: ?str = No
         ),
         type="ServiceCategory"
     )
-    for k, v in tmf_spec.items():
+    for v in tmf_spec.values():
         category.serviceCandidate.append(ServiceCandidateRef(
-            id=k,
-            href="/tmf-api/serviceCatalogManagement/v4/serviceCandidate/{std.uri.quote(k, safe='')}",
+            id=v.candidate_id,
+            href="/tmf-api/serviceCatalogManagement/v4/serviceCandidate/{v.candidate_id}",
             name="{v.name} Service Candidate",
             version="2025-11-01",
             type="ServiceCandidateRef",
@@ -136,29 +139,29 @@ def _get_service_candidate_json(top_schema: yschema.DRoot, candidate_id: ?str = 
     multiple = candidate_id is None
     candidates_json = []
 
-    for k, v in tmf_spec.items():
-        if not multiple and candidate_id != k:
+    for v in tmf_spec.values():
+        if candidate_id is not None and candidate_id.lower() != v.candidate_id:
             continue
 
         candidate = ServiceCandidate(
-            id=k,
-            href="/tmf-api/serviceCatalogManagement/v4/serviceCandidate/{std.uri.quote(k, safe='')}",
+            id=v.candidate_id,
+            href="/tmf-api/serviceCatalogManagement/v4/serviceCandidate/{v.candidate_id}",
             description="{v.description} Service Candidate",
             lastUpdate="2025-11-01T00:00:00",
             lifecycleStatus="active",
             name="{v.name} Service Candidate",
             version="2025-11-01",
             category=[ServiceCategoryRef(
-                id="default",
-                href="/tmf-api/serviceCatalogManagement/v4/serviceCategory/default",
+                id=_CATEGORY,
+                href="/tmf-api/serviceCatalogManagement/v4/serviceCategory/{_CATEGORY}",
                 name="Default Service Category",
                 version="2025-11-01",
                 type="ServiceCategoryRef",
                 referredType="ServiceCategory"
             )],
             serviceSpecification=ServiceSpecificationRef(
-                id=k,
-                href="/tmf-api/serviceCatalogManagement/v4/serviceSpecification/{std.uri.quote(k, safe='')}",
+                id=v.id,
+                href=tmf_ids.specification_href(v.id),
                 name="{v.name} Service Specification",
                 version="2025-11-01",
                 type="ServiceSpecificationRef",
@@ -193,20 +196,6 @@ def get_service_candidate_list_json(top_schema: yschema.DRoot) -> list[dict[str,
             return _compact_tmf_json_list(candidates)
     return []
 
-def _resolve_service_schema(top_schema: yschema.DRoot, service_specification_id: str) -> yschema.DNodeInner:
-    schema: yschema.DNode = top_schema
-    try:
-        for path_element in cfs.split_service_specification_id(service_specification_id):
-            schema = schema.get(path_element)
-    except Exception as e:
-        raise ValueError("Failed to resolve service specification schema {service_specification_id}: {e}")
-
-    if isinstance(schema, yschema.DContainer):
-        return schema
-    if isinstance(schema, yschema.DList):
-        return schema
-    raise ValueError("Service specification schema {service_specification_id} must resolve to a container or list")
-
 def _schema_is_key(parent_schema: yschema.DNodeInner, child: yschema.DNodeLeaf) -> bool:
     if isinstance(parent_schema, yschema.DList):
         return child.name in parent_schema.key
@@ -223,13 +212,13 @@ def _get_type_regex(child_type: yschema.DType) -> ?str:
             return child_type.patterns[0].get_yang_regex()
     return None
 
-def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: yschema.DNodeLeaf) -> FeatureSpecificationCharacteristic:
+def _get_feature_spec_characteristic(path: str, parent_schema: yschema.DNodeInner, child: yschema.DNodeLeaf) -> FeatureSpecificationCharacteristic:
     is_key = _schema_is_key(parent_schema, child)
     is_unique = _schema_is_unique(parent_schema, child)
     if isinstance(child, yschema.DLeaf):
         child_type = child.type
         return FeatureSpecificationCharacteristic(
-            id=child.name,
+            id=tmf_ids.catalog_id("featureSpecCharacteristic", "{path}/{cfs.qualified(child)}"),
             configurable=True,
             description=child.description,
             extensible=False,
@@ -253,7 +242,7 @@ def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: y
         max_cardinality = child.max_elements
         min_cardinality = child.min_elements if child.min_elements is not None else (1 if is_key else 0)
         return FeatureSpecificationCharacteristic(
-            id=child.name,
+            id=tmf_ids.catalog_id("featureSpecCharacteristic", "{path}/{cfs.qualified(child)}"),
             configurable=True,
             description=child.description,
             extensible=False,
@@ -274,115 +263,42 @@ def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: y
         )
     raise ValueError("Expected leaf or leaf-list child for feature specification")
 
-def _append_feature_id(path: str, segment: str) -> str:
-    if path == "":
-        return segment
-    return "{path}/{segment}"
-
-def _feature_spec_relationship_name(feature_id: str) -> str:
-    return feature_id
-
-def _feature_specification_id(feature_specification: FeatureSpecification) -> str:
-    feature_id = feature_specification.id
-    if isinstance(feature_id, str):
-        return feature_id
-    raise ValueError("Feature specification ID is required for nested features")
-
-def _append_feature_spec_characteristics(feature_specification: FeatureSpecification, feature_schema: yschema.DNodeInner) -> None:
-    for feature_child in feature_schema.children:
-        if isinstance(feature_child, yschema.DLeaf):
-            feature_specification.featureSpecCharacteristic.append(
-                _get_feature_spec_characteristic(feature_schema, feature_child)
-            )
-        elif isinstance(feature_child, yschema.DLeafList):
-            feature_specification.featureSpecCharacteristic.append(
-                _get_feature_spec_characteristic(feature_schema, feature_child)
-            )
-
-def _has_nested_feature_specifications(feature_schema: yschema.DNodeInner) -> bool:
-    for feature_child in feature_schema.children:
-        if isinstance(feature_child, yschema.DContainer) or isinstance(feature_child, yschema.DList):
-            if not cfs.is_tmf_cfs_service(feature_child):
-                return True
-    return False
-
-def _append_nested_feature_specifications(sspec: ServiceSpecification, feature_schema: yschema.DNodeInner, parent_feature_specification: FeatureSpecification) -> None:
-    parent_feature_id = _feature_specification_id(parent_feature_specification)
-    for nested_child in feature_schema.children:
-        if isinstance(nested_child, yschema.DContainer):
-            if cfs.is_tmf_cfs_service(nested_child):
+def _append_features(sspec: ServiceSpecification, schema: yschema.DNodeInner, path: str, parent: ?FeatureSpecification=None):
+    for child in schema.children:
+        if isinstance(child, yschema.DNodeInner):
+            if not (isinstance(child, yschema.DContainer) or isinstance(child, yschema.DList)) or cfs.is_tmf_cfs_service(child):
                 continue
-            feature_id = _append_feature_id(parent_feature_id, nested_child.name)
-            feature_specification = FeatureSpecification(
-                id=feature_id,
-                isBundle=_has_nested_feature_specifications(nested_child),
-                isEnabled=True,
-                name=nested_child.description if nested_child.description is not None else nested_child.name,
-                version="2025-11-01",
-                constraint=[],
-                featureSpecCharacteristic=[],
-                featureSpecRelationship=[],
-                validFor=TimePeriod(
-                    endDateTime=None,
-                    startDateTime="1970-01-01T00:00:00"
-                )
+            child_path = "{path}/{cfs.qualified(child)}"
+            feature_id = tmf_ids.catalog_id("featureSpecification", child_path)
+            feature = FeatureSpecification(
+                id=feature_id, isBundle=False, isEnabled=True, name=child.name,
+                version="2025-11-01", constraint=[], featureSpecCharacteristic=[],
+                featureSpecRelationship=[], validFor=TimePeriod(None, "1970-01-01T00:00:00")
             )
-            parent_feature_specification.featureSpecRelationship.append(
-                FeatureSpecificationRelationship(
-                    name=_feature_spec_relationship_name(feature_id),
-                    relationshipType="composedOf",
-                    validFor=TimePeriod(
-                        endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
-                    )
-                )
-            )
-            _append_feature_spec_characteristics(feature_specification, nested_child)
-            sspec.featureSpecification.append(feature_specification)
-            _append_nested_feature_specifications(sspec, nested_child, feature_specification)
-        elif isinstance(nested_child, yschema.DList):
-            if cfs.is_tmf_cfs_service(nested_child):
-                continue
-            feature_id = _append_feature_id(parent_feature_id, nested_child.name)
-            feature_specification = FeatureSpecification(
-                id=feature_id,
-                isBundle=_has_nested_feature_specifications(nested_child),
-                isEnabled=True,
-                name=nested_child.description if nested_child.description is not None else nested_child.name,
-                version="2025-11-01",
-                constraint=[],
-                featureSpecCharacteristic=[],
-                featureSpecRelationship=[],
-                validFor=TimePeriod(
-                    endDateTime=None,
-                    startDateTime="1970-01-01T00:00:00"
-                )
-            )
-            parent_feature_specification.featureSpecRelationship.append(
-                FeatureSpecificationRelationship(
-                    name=_feature_spec_relationship_name(feature_id),
-                    relationshipType="composedOf",
-                    validFor=TimePeriod(
-                        endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
-                    )
-                )
-            )
-            _append_feature_spec_characteristics(feature_specification, nested_child)
-            sspec.featureSpecification.append(feature_specification)
-            _append_nested_feature_specifications(sspec, nested_child, feature_specification)
+            if parent is not None:
+                parent.isBundle = True
+                parent.featureSpecRelationship.append(FeatureSpecificationRelationship(
+                    id=feature_id, name=child.name, relationshipType="composedOf",
+                    validFor=TimePeriod(None, "1970-01-01T00:00:00")
+                ))
+            for leaf in child.children:
+                if isinstance(leaf, yschema.DNodeLeaf):
+                    feature.featureSpecCharacteristic.append(_get_feature_spec_characteristic(child_path, child, leaf))
+            sspec.featureSpecification.append(feature)
+            _append_features(sspec, child, child_path, feature)
+
 
 def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = None) -> list[ServiceSpecification]:
     tmf_spec = cfs.services_from_schema(top_schema)
     sspecs = []
 
-    for k, v in tmf_spec.items():
-        if sspec_id is not None and sspec_id != k:
+    for v in tmf_spec.values():
+        if sspec_id is not None and sspec_id.lower() != v.id:
             continue
 
         sspec = ServiceSpecification(
-            id=k,
-            href="/tmf-api/serviceCatalogManagement/v4/serviceSpecification/{std.uri.quote(k, safe='')}",
+            id=v.id,
+            href=tmf_ids.specification_href(v.id),
             description="{v.description} Service Specification",
             isBundle=False,
             lastUpdate="2025-11-01T00:00:00",
@@ -406,7 +322,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
             type="CustomerFacingServiceSpecification"
         )
 
-        schema = _resolve_service_schema(top_schema, k)
+        schema = v.nodes[-1]
 
         for child in schema.children:
             if isinstance(child, yschema.DLeaf):
@@ -414,7 +330,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                 is_key = _schema_is_key(schema, child)
                 is_unique = _schema_is_unique(schema, child)
                 spec_characteristic = CharacteristicSpecification(
-                    id=child.name,
+                    id=tmf_ids.catalog_id("specCharacteristic", "{v.path}/{cfs.qualified(child)}"),
                     configurable=True,
                     description=child.description,
                     extensible=False,
@@ -466,7 +382,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                 is_key = _schema_is_key(schema, child)
                 is_unique = _schema_is_unique(schema, child)
                 spec_characteristic = CharacteristicSpecification(
-                    id=child.name,
+                    id=tmf_ids.catalog_id("specCharacteristic", "{v.path}/{cfs.qualified(child)}"),
                     configurable=True,
                     description=child.description,
                     extensible=False,
@@ -516,52 +432,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                         )
                 sspec.specCharacteristic.append(spec_characteristic)
 
-        for child in schema.children:
-            if isinstance(child, yschema.DContainer):
-                if cfs.is_tmf_cfs_service(child):
-                    continue
-
-                feature_id = _append_feature_id("", child.name)
-                feature_specification = FeatureSpecification(
-                    id=feature_id,
-                    isBundle=_has_nested_feature_specifications(child),
-                    isEnabled=True,
-                    name=child.description if child.description is not None else child.name,
-                    version="2025-11-01",
-                    constraint=[],
-                    featureSpecCharacteristic=[],
-                    featureSpecRelationship=[],
-                    validFor=TimePeriod(
-                        endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
-                    )
-                )
-                _append_feature_spec_characteristics(feature_specification, child)
-                sspec.featureSpecification.append(feature_specification)
-                _append_nested_feature_specifications(sspec, child, feature_specification)
-            elif isinstance(child, yschema.DList):
-                if cfs.is_tmf_cfs_service(child):
-                    continue
-
-                feature_id = _append_feature_id("", child.name)
-                feature_specification = FeatureSpecification(
-                    id=feature_id,
-                    isBundle=_has_nested_feature_specifications(child),
-                    isEnabled=True,
-                    name=child.description if child.description is not None else child.name,
-                    version="2025-11-01",
-                    constraint=[],
-                    featureSpecCharacteristic=[],
-                    featureSpecRelationship=[],
-                    validFor=TimePeriod(
-                        endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
-                    )
-                )
-                _append_feature_spec_characteristics(feature_specification, child)
-                sspec.featureSpecification.append(feature_specification)
-                _append_nested_feature_specifications(sspec, child, feature_specification)
-
+        _append_features(sspec, schema, v.path)
         sspecs.append(sspec)
 
     return sspecs
@@ -1068,17 +939,20 @@ class EntitySpecificationRelationship(object):
         }
 
 class FeatureSpecificationRelationship(object):
+    id: str
     name: str
     relationshipType: str
     validFor: ?TimePeriod
 
-    def __init__(self, name: str, relationshipType: str, validFor: ?TimePeriod):
+    def __init__(self, id: str, name: str, relationshipType: str, validFor: ?TimePeriod):
+        self.id = id
         self.name = name
         self.relationshipType = relationshipType
         self.validFor = validFor
 
     def to_json(self) -> dict[str, ?value]:
         return {
+            "id": self.id,
             "name": self.name,
             "relationshipType": self.relationshipType,
             "validFor": get_opt_obj_to_json(self.validFor),

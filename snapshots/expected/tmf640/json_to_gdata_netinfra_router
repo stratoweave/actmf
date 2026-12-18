@@ -9,9 +9,9 @@ Container({
   Id('http://stratoweave.org/yang/stratoweave-tmf', 'tmf-store'): Container({
     Id('http://stratoweave.org/yang/stratoweave-tmf', 'tmf640'): Container({
       Id('http://stratoweave.org/yang/stratoweave-tmf', 'service'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')], elements=[
-        Container({
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf("/netinfra/router[name='ams-core-1']"),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'href'): Leaf('/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fnetinfra%2Frouter%5Bname%3D%27ams-core-1%27%5D'),
+        Create({
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('7f8809b7-fe21-45aa-bb6b-8d555cd13c86'),
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'href'): Leaf('/tmf-api/ServiceActivationAndConfiguration/v4/service/7f8809b7-fe21-45aa-bb6b-8d555cd13c86'),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'hasStarted'): Leaf(True),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'isBundle'): Leaf(False),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'isServiceEnabled'): Leaf(True),
@@ -21,7 +21,8 @@ Container({
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'state'): Leaf('active'),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('Service'),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceSpecification'): Container({
-            Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('/netinfra/router'),
+            Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('cec6fdb6-cdf9-3c02-a59b-f58fe713808b'),
+            Id('http://stratoweave.org/yang/stratoweave-tmf', 'href'): Leaf('/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b'),
             Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('ServiceSpecificationRef'),
             Id('http://stratoweave.org/yang/stratoweave-tmf', 'referredType'): Leaf('ServiceSpecification')
           }),
@@ -30,18 +31,25 @@ Container({
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'place'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'relatedEntity'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'relatedParty'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceCharacteristic'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'name')], elements=[
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceCharacteristic'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')], elements=[
             Container({
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('name'),
+              Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('7a9810f8-3557-46a5-ae66-8de5424691d6'),
               Id('http://stratoweave.org/yang/stratoweave-tmf', 'name'): Leaf('name'),
               Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('Characteristic'),
               Id('http://stratoweave.org/yang/stratoweave-tmf', 'characteristicRelationship'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')])
             })
           ]),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceOrderItem'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'itemId')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceRelationship'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'relationshipType')]),
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceRelationship'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'service')]),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'supportingResource'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'supportingService'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')])
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'supportingService'): LeafList([]),
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'instancePath'): Leaf('["netinfra:netinfra/netinfra:router","ams-core-1"]')
+        })
+      ]),
+      Id('http://stratoweave.org/yang/stratoweave-tmf', 'binding'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'instancePath')], elements=[
+        Create({
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'instancePath'): Leaf('["netinfra:netinfra/netinfra:router","ams-core-1"]'),
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceId'): Leaf('7f8809b7-fe21-45aa-bb6b-8d555cd13c86')
         })
       ])
     })

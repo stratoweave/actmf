@@ -1,24 +1,24 @@
 {
-    "id": "/netinfra/router[region='eu-west'][name='ams-core-1']",
-    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fnetinfra%2Frouter%5Bregion%3D%27eu-west%27%5D%5Bname%3D%27ams-core-1%27%5D",
+    "id": "40fa1d86-f58a-4f0e-a946-9a000510e999",
+    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/40fa1d86-f58a-4f0e-a946-9a000510e999",
     "hasStarted": true,
     "isBundle": false,
     "isServiceEnabled": true,
     "isStateful": false,
     "name": "eu-west",
-    "serviceDate": "2024-06-01T12:00:00Z",
-    "startDate": "2024-06-01T12:00:00Z",
+    "serviceDate": "2026-01-01T00:00:00Z",
+    "startDate": "2026-01-01T00:00:00Z",
     "startMode": "1",
     "serviceCharacteristic": [
         {
-            "id": "region",
+            "id": "7a9810f8-3557-46a5-ae66-8de5424691d6",
             "name": "region",
             "valueType": "string",
             "value": "eu-west",
             "@type": "Characteristic"
         },
         {
-            "id": "name",
+            "id": "7f8809b7-fe21-45aa-bb6b-8d555cd13c86",
             "name": "name",
             "valueType": "string",
             "value": "ams-core-1",
@@ -26,7 +26,8 @@
         }
     ],
     "serviceSpecification": {
-        "id": "/netinfra/router",
+        "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
         "@type": "ServiceSpecificationRef",
         "@referredType": "ServiceSpecification"
     },

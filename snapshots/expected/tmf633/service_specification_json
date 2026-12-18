@@ -1,7 +1,7 @@
 [
     {
-        "id": "/edge-device/access-interface",
-        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fedge-device%2Faccess-interface",
+        "id": "75ae41a3-2f81-31d7-a54f-d52c6ad7e7d8",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/75ae41a3-2f81-31d7-a54f-d52c6ad7e7d8",
         "description": "Access Interface of Edge Device Service Specification",
         "isBundle": false,
         "lastUpdate": "2025-11-01T00:00:00",
@@ -10,7 +10,7 @@
         "version": "2025-11-01",
         "specCharacteristic": [
             {
-                "id": "interface-name",
+                "id": "aa697bb4-5dc9-3d72-9e82-1049e7b99872",
                 "configurable": true,
                 "description": "Name of the access interface",
                 "extensible": false,
@@ -25,7 +25,7 @@
                 "@type": "CharacteristicSpecification"
             },
             {
-                "id": "speed",
+                "id": "78d1838f-2e5e-342d-a5ef-154cb4f6ef1a",
                 "configurable": true,
                 "description": "Speed of the interface in Mbps",
                 "extensible": false,
@@ -46,8 +46,8 @@
         "@type": "CustomerFacingServiceSpecification"
     },
     {
-        "id": "/netinfra/router",
-        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fnetinfra%2Frouter",
+        "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
         "description": "Network Infrastructure Router Service Specification",
         "isBundle": false,
         "lastUpdate": "2025-11-01T00:00:00",
@@ -56,14 +56,14 @@
         "version": "2025-11-01",
         "featureSpecification": [
             {
-                "id": "routing-options",
+                "id": "5f0ab639-9d51-3008-9d99-3a63f5d44449",
                 "isBundle": true,
                 "isEnabled": true,
-                "name": "Routing options",
+                "name": "routing-options",
                 "version": "2025-11-01",
                 "featureSpecCharacteristic": [
                     {
-                        "id": "admin-distance",
+                        "id": "11569dc8-929b-3231-a991-533a88265604",
                         "configurable": true,
                         "description": "Administrative distance",
                         "extensible": false,
@@ -80,7 +80,8 @@
                 ],
                 "featureSpecRelationship": [
                     {
-                        "name": "routing-options/neighbor-group",
+                        "id": "9647b91c-0db5-3c16-a582-1d8bf96bdebb",
+                        "name": "neighbor-group",
                         "relationshipType": "composedOf",
                         "validFor": {
                             "startDateTime": "1970-01-01T00:00:00"
@@ -92,14 +93,14 @@
                 }
             },
             {
-                "id": "routing-options/neighbor-group",
+                "id": "9647b91c-0db5-3c16-a582-1d8bf96bdebb",
                 "isBundle": false,
                 "isEnabled": true,
-                "name": "Neighbor group",
+                "name": "neighbor-group",
                 "version": "2025-11-01",
                 "featureSpecCharacteristic": [
                     {
-                        "id": "group-name",
+                        "id": "05c7122e-b834-317f-bdec-092473f7c887",
                         "configurable": true,
                         "description": "Neighbor group name",
                         "extensible": false,
@@ -114,7 +115,7 @@
                         "@type": "FeatureSpecificationCharacteristic"
                     },
                     {
-                        "id": "remote-as",
+                        "id": "72fc92d4-5f8b-3304-b878-ab8eae68ea6f",
                         "configurable": true,
                         "description": "Remote AS number",
                         "extensible": false,
@@ -136,7 +137,7 @@
         ],
         "specCharacteristic": [
             {
-                "id": "name",
+                "id": "67723c64-5f66-39cd-8e72-91ace8acdd21",
                 "configurable": true,
                 "description": "Name of the router",
                 "extensible": false,
@@ -151,7 +152,7 @@
                 "@type": "CharacteristicSpecification"
             },
             {
-                "id": "model",
+                "id": "d9c6f340-402c-3dd7-bf07-6a39f2564095",
                 "configurable": true,
                 "description": "Model of the router",
                 "extensible": false,
@@ -166,7 +167,7 @@
                 "@type": "CharacteristicSpecification"
             },
             {
-                "id": "capacity",
+                "id": "8ebca217-bfd9-3a23-b54e-16ab178502be",
                 "configurable": true,
                 "description": "Capacity of the router in Mbps",
                 "extensible": false,
@@ -181,7 +182,7 @@
                 "@type": "CharacteristicSpecification"
             },
             {
-                "id": "vendor",
+                "id": "60e18c95-87eb-33c4-9158-fa961e1e9a93",
                 "configurable": true,
                 "description": "Vendor of the router",
                 "extensible": false,
@@ -225,7 +226,7 @@
                 "@type": "CharacteristicSpecification"
             },
             {
-                "id": "qos-profiles",
+                "id": "5352c8ff-88ff-35a4-8c21-39b27dcf930f",
                 "configurable": true,
                 "description": "List of QoS profiles supported by the router",
                 "extensible": false,

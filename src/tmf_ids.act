@@ -1,0 +1,55 @@
+"""Canonical UUIDs for TMF resources. Only catalog identities are reproducible."""
+import std.crypto.hash.md5 as md5
+import std.random
+import testing
+
+
+def _format(data: bytes, version: int) -> str:
+    raw = bytearray(data)
+    raw[6] = (raw[6] & 15) | (version << 4)
+    raw[8] = (raw[8] & 63) | 128
+    h = raw.hex()
+    return "{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
+
+
+mut def uuid4[R(Random)](rand: R) -> str:
+    return _format(rand.rand_bytes(16), 4)
+
+
+def catalog_id(kind: str, path: str) -> str:
+    """UUIDv3 in the standard URL namespace, with a stable resource-specific name."""
+    namespace = bytes.from_hex("6ba7b8119dad11d180b400c04fd430c8")
+    name = "https://stratoweave.org/tmf/{kind}/{path}"
+    return _format(md5.hash(namespace + name.encode()), 3)
+
+
+def canonical(s: str) -> str:
+    text = s.lower()
+    if len(text) == 36:
+        for i in range(36):
+            if i in [8, 13, 18, 23]:
+                if text[i] != "-":
+                    raise ValueError("Invalid UUID {s}")
+            elif text[i] not in "0123456789abcdef":
+                raise ValueError("Invalid UUID {s}")
+        return text
+    raise ValueError("Invalid UUID {s}")
+
+
+def specification_href(id: str) -> str:
+    return "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/{id}"
+
+
+def _test_uuid():
+    # Cross-check against uuid.uuid3(uuid.NAMESPACE_URL, name).
+    path = "netinfra:netinfra/netinfra:router"
+    spec = catalog_id("serviceSpecification", path)
+    testing.assertEqual(spec, "cec6fdb6-cdf9-3c02-a59b-f58fe713808b")
+    testing.assertEqual(canonical(spec.upper()), spec)
+    testing.assertTrue(spec != catalog_id("serviceCandidate", path))
+    rand = std.random.Xoshiro256(123)
+    first = uuid4(rand)
+    testing.assertTrue(first != uuid4(rand))
+    testing.assertEqual(first, canonical(first))
+    testing.assertEqual(first[14], "4")
+    testing.assertTrue(first[19] in "89ab")

@@ -1,7 +1,7 @@
 [
     {
-        "id": "default",
-        "href": "/tmf-api/serviceCatalogManagement/v4/serviceCategory/default",
+        "id": "c4122b4d-2dac-311d-9f5f-fa8083292dc3",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceCategory/c4122b4d-2dac-311d-9f5f-fa8083292dc3",
         "description": "Default Service Category",
         "isRoot": true,
         "lastUpdate": "2025-11-01T00:00:00",
@@ -10,8 +10,8 @@
         "version": "2025-11-01",
         "serviceCandidate": [
             {
-                "id": "/netinfra/router",
-                "href": "/tmf-api/serviceCatalogManagement/v4/serviceCandidate/%2Fnetinfra%2Frouter",
+                "id": "d420f98e-25a1-3c99-a46a-ec3f1fc14779",
+                "href": "/tmf-api/serviceCatalogManagement/v4/serviceCandidate/d420f98e-25a1-3c99-a46a-ec3f1fc14779",
                 "name": "Router Service Candidate",
                 "version": "2025-11-01",
                 "@type": "ServiceCandidateRef",

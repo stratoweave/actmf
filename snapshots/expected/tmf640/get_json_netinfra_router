@@ -1,18 +1,18 @@
 [
     {
-        "id": "/netinfra/router[name='ams-core-1']",
-        "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fnetinfra%2Frouter%5Bname%3D%27ams-core-1%27%5D",
+        "id": "7f8809b7-fe21-45aa-bb6b-8d555cd13c86",
+        "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/7f8809b7-fe21-45aa-bb6b-8d555cd13c86",
         "hasStarted": true,
         "isBundle": false,
         "isServiceEnabled": true,
         "isStateful": false,
         "name": "ams-core-1",
-        "serviceDate": "2024-06-01T12:00:00Z",
-        "startDate": "2024-06-01T12:00:00Z",
+        "serviceDate": "2026-01-01T00:00:00Z",
+        "startDate": "2026-01-01T00:00:00Z",
         "startMode": "1",
         "serviceCharacteristic": [
             {
-                "id": "name",
+                "id": "7a9810f8-3557-46a5-ae66-8de5424691d6",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1",
@@ -20,7 +20,8 @@
             }
         ],
         "serviceSpecification": {
-            "id": "/netinfra/router",
+            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
+            "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
             "@type": "ServiceSpecificationRef",
             "@referredType": "ServiceSpecification"
         },

@@ -1,6 +1,6 @@
 {
-    "id": "/netinfra/router[name='ams-core-1']",
-    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fnetinfra%2Frouter%5Bname%3D%27ams-core-1%27%5D",
+    "id": "6e3518b5-f198-4ef6-843b-9a7eb4cbaf5b",
+    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/6e3518b5-f198-4ef6-843b-9a7eb4cbaf5b",
     "hasStarted": true,
     "isBundle": false,
     "isServiceEnabled": true,
@@ -11,13 +11,13 @@
     "startMode": "1",
     "feature": [
         {
-            "id": "routing-options",
+            "id": "7f8809b7-fe21-45aa-bb6b-8d555cd13c86",
             "isBundle": true,
             "isEnabled": true,
             "name": "routing-options",
             "featureCharacteristic": [
                 {
-                    "id": "admin-distance",
+                    "id": "40fa1d86-f58a-4f0e-a946-9a000510e999",
                     "name": "admin-distance",
                     "valueType": "integer",
                     "value": 110,
@@ -26,8 +26,8 @@
             ],
             "featureRelationship": [
                 {
-                    "id": "routing-options/neighbor-group[group-name='external']",
-                    "name": "routing-options/neighbor-group[group-name='external']",
+                    "id": "78dd4afa-af7f-40c4-9af8-14e3fe7a46ea",
+                    "name": "neighbor-group",
                     "relationshipType": "composedOf",
                     "@type": "FeatureRelationship"
                 }
@@ -35,20 +35,20 @@
             "@type": "Feature"
         },
         {
-            "id": "routing-options/neighbor-group[group-name='external']",
+            "id": "78dd4afa-af7f-40c4-9af8-14e3fe7a46ea",
             "isBundle": true,
             "isEnabled": true,
             "name": "neighbor-group",
             "featureCharacteristic": [
                 {
-                    "id": "group-name",
+                    "id": "4a95e2e6-f6c1-41f3-bb34-7fdea48d47a4",
                     "name": "group-name",
                     "valueType": "string",
                     "value": "external",
                     "@type": "Characteristic"
                 },
                 {
-                    "id": "remote-as",
+                    "id": "76b48b96-2373-4dc7-810d-58113ca7fc83",
                     "name": "remote-as",
                     "valueType": "integer",
                     "value": 65001,
@@ -60,7 +60,7 @@
     ],
     "serviceCharacteristic": [
         {
-            "id": "name",
+            "id": "7a9810f8-3557-46a5-ae66-8de5424691d6",
             "name": "name",
             "valueType": "string",
             "value": "ams-core-1",
@@ -68,7 +68,8 @@
         }
     ],
     "serviceSpecification": {
-        "id": "/netinfra/router",
+        "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
         "@type": "ServiceSpecificationRef",
         "@referredType": "ServiceSpecification"
     },

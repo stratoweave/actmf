@@ -1,6 +1,6 @@
 {
-    "id": "78dd4afa-af7f-40c4-9af8-14e3fe7a46ea",
-    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/78dd4afa-af7f-40c4-9af8-14e3fe7a46ea",
+    "id": "/netinfra/router[name='ams-core-1']",
+    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fnetinfra%2Frouter%5Bname%3D%27ams-core-1%27%5D",
     "hasStarted": true,
     "isBundle": false,
     "isServiceEnabled": true,
@@ -11,13 +11,13 @@
     "startMode": "1",
     "feature": [
         {
-            "id": "7f8809b7-fe21-45aa-bb6b-8d555cd13c86",
+            "id": "routing-options",
             "isBundle": true,
             "isEnabled": true,
             "name": "routing-options",
             "featureCharacteristic": [
                 {
-                    "id": "40fa1d86-f58a-4f0e-a946-9a000510e999",
+                    "id": "platform-type",
                     "name": "platform-type",
                     "valueType": "string",
                     "value": "netinfra:router-platform",
@@ -29,7 +29,7 @@
     ],
     "serviceCharacteristic": [
         {
-            "id": "7a9810f8-3557-46a5-ae66-8de5424691d6",
+            "id": "name",
             "name": "name",
             "valueType": "string",
             "value": "ams-core-1",
@@ -37,8 +37,7 @@
         }
     ],
     "serviceSpecification": {
-        "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
-        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
+        "id": "/netinfra/router",
         "@type": "ServiceSpecificationRef",
         "@referredType": "ServiceSpecification"
     },

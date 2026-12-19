@@ -1,7 +1,7 @@
 [
     {
-        "id": "5fbace0f-2f7f-3d1c-a7ea-5a3f024a24b2",
-        "href": "/tmf-api/serviceCatalogManagement/v4/serviceCatalog/5fbace0f-2f7f-3d1c-a7ea-5a3f024a24b2",
+        "id": "default",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceCatalog/default",
         "description": "Default Service Catalog",
         "lastUpdate": "2025-11-01T00:00:00",
         "lifecycleStatus": "active",
@@ -9,8 +9,8 @@
         "version": "2025-11-01",
         "category": [
             {
-                "id": "c4122b4d-2dac-311d-9f5f-fa8083292dc3",
-                "href": "/tmf-api/serviceCatalogManagement/v4/serviceCategory/c4122b4d-2dac-311d-9f5f-fa8083292dc3",
+                "id": "default",
+                "href": "/tmf-api/serviceCatalogManagement/v4/serviceCategory/default",
                 "name": "Default Service Category",
                 "version": "2025-11-01",
                 "@type": "ServiceCategoryRef",

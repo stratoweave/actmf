@@ -1,8 +1,8 @@
-import std.random
+import std.base64
 import std.json
 import testing
 import time
-import tmf_ids
+import std.uri
 
 import yang
 import yang.gdata as ygdata
@@ -48,100 +48,231 @@ def _compact_tmf_json_object(data: dict[str, ?value]) -> dict[str, ?value]:
 def _compact_tmf_json_list(data: list[dict[str, ?value]]) -> list[dict[str, ?value]]:
     return [_compact_tmf_json_object(entry) for entry in data]
 
+def _xpath_escape(v: str) -> str:
+    return v.replace("\\", "\\\\").replace("'", "\\'")
+
+def _xpath_unescape(v: str) -> str:
+    return v.replace("\\'", "'").replace("\\\\", "\\")
+
 def _service_href(service_id: str) -> str:
-    return "/tmf-api/ServiceActivationAndConfiguration/v4/service/{service_id}"
+    return "/tmf-api/ServiceActivationAndConfiguration/v4/service/{std.uri.quote(service_id, safe='')}"
+
+def _append_xpath_segment(path: str, segment: str) -> str:
+    if path == "":
+        return "/{segment}"
+    return "{path}/{segment}"
+
+def _split_xpath_segments(path: str) -> list[str]:
+    segments = []
+    current = ""
+    bracket_depth = 0
+    in_single = False
+    in_double = False
+    escaped = False
+
+    for ch in path:
+        if escaped:
+            current += ch
+            escaped = False
+            continue
+        if ch == "\\":
+            current += ch
+            escaped = True
+            continue
+
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            current += ch
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            current += ch
+            continue
+
+        if not in_single and not in_double:
+            if ch == "[":
+                bracket_depth += 1
+            elif ch == "]" and bracket_depth > 0:
+                bracket_depth -= 1
+            elif ch == "/" and bracket_depth == 0:
+                if current != "":
+                    segments.append(current)
+                    current = ""
+                continue
+
+        current += ch
+
+    if current != "":
+        segments.append(current)
+    return segments
+
+def _parse_xpath_segment(segment: str) -> (name: str, key_values: dict[str, str]):
+    bracket_start = segment.find("[")
+    if bracket_start == -1:
+        return (name=segment, key_values={})
+
+    name = segment[:bracket_start]
+    key_values = {}
+    i = bracket_start
+    while i < len(segment):
+        if segment[i] != "[":
+            i += 1
+            continue
+
+        j = i + 1
+        in_single = False
+        in_double = False
+        escaped = False
+        while j < len(segment):
+            ch = segment[j]
+            if escaped:
+                escaped = False
+                j += 1
+                continue
+            if ch == "\\":
+                escaped = True
+                j += 1
+                continue
+            if ch == "'" and not in_double:
+                in_single = not in_single
+                j += 1
+                continue
+            if ch == '"' and not in_single:
+                in_double = not in_double
+                j += 1
+                continue
+            if ch == "]" and not in_single and not in_double:
+                break
+            j += 1
+
+        if j >= len(segment):
+            break
+
+        predicate = segment[i + 1:j]
+        eq_pos = predicate.find("=")
+        if eq_pos != -1:
+            key_name = predicate[:eq_pos].strip()
+            raw_value = predicate[eq_pos + 1:].strip()
+            if len(raw_value) >= 2 and ((raw_value.startswith("'") and raw_value.endswith("'")) or (raw_value.startswith('"') and raw_value.endswith('"'))):
+                raw_value = raw_value[1:-1]
+            key_values[key_name] = _xpath_unescape(raw_value)
+
+        i = j + 1
+
+    return (name=name, key_values=key_values)
+
+def _list_entry_matches_xpath_keys(entry: ygdata.Node, list_keys: list[ygdata.Id], xpath_keys: dict[str, str]) -> bool:
+    if not isinstance(entry, ygdata.Container):
+        return False
+    if len(xpath_keys) != len(list_keys):
+        return False
+    for key_id in list_keys:
+        expected = xpath_keys.get(key_id.name)
+        if isinstance(expected, str):
+            if not _value_matches_xpath_string(entry.get_leaf(key_id).val, expected):
+                return False
+        else:
+            return False
+    return True
+
+def _xpath_segment_for_list_entry(schema: yschema.DNode, gd: ygdata.Node) -> str:
+    if isinstance(schema, yschema.DList):
+        key_values = get_key_values(gd, schema)
+        predicates = ""
+        for key_name in schema.key:
+            key_value = _xpath_escape(key_values[key_name])
+            predicates = "{predicates}[{key_name}='{key_value}']"
+        return "{schema.name}{predicates}"
+    raise NotImplementedError("Expected DList schema for service specification")
 
 
-def _feature_children(features: list[Feature]) -> dict[str, list[Feature]]:
-    """Index the flat TMF feature array without relying on its order."""
-    by_id: dict[str, Feature] = {}
-    children: dict[str, list[Feature]] = {"": []}
-    parents: dict[str, str] = {}
-    for feature in features:
-        fid = feature.id!
-        if fid in by_id:
-            raise ValueError("Duplicate feature {fid}")
-        by_id[fid] = feature
-        children[fid] = []
-    for feature in features:
-        targets: set[str] = set()
-        for rel in feature.featureRelationship:
-            target = rel.id!
-            if target not in by_id or target in targets:
-                raise ValueError("Unknown or duplicate feature target {target}")
-            targets.add(target)
-            rel.name = by_id[target].name
-            if rel.relationshipType == "composedOf":
-                if target in parents:
-                    raise ValueError("Multiple parents for feature {target}")
-                parents[target] = feature.id!
-                children[feature.id!].append(by_id[target])
-    for feature in features:
-        if feature.id! not in parents:
-            children[""].append(feature)
-    pending = list(children[""])
-    seen = 0
-    while pending:
-        f = pending.pop()
-        seen += 1
-        pending.extend(children[f.id!])
-    if seen != len(features):
-        raise ValueError("Cycle in composedOf relationships")
-    return children
+def _split_feature_id_segments(feature_id: str) -> list[str]:
+    if feature_id == "":
+        return []
+    return _split_xpath_segments(feature_id)
 
+def _derive_feature_relationships(features: list[Feature]) -> None:
+    # Feature paths define the hierarchy. Rebuild its links for API responses,
+    # retaining relationship types that describe something other than nesting.
+    by_path: dict[str, Feature] = {}
+    for feature in features:
+        feature.featureRelationship = [r for r in feature.featureRelationship if r.relationshipType != "parent" and r.relationshipType != "composedOf"]
+        feature_id = feature.id
+        if feature_id is not None:
+            by_path["/".join(_split_feature_id_segments(feature_id))] = feature
+    for feature in features:
+        feature_id = feature.id
+        if feature_id is not None:
+            segments = _split_feature_id_segments(feature_id)
+            if len(segments) > 1:
+                parent = by_path.get("/".join(segments[:-1]))
+                if parent is not None:
+                    parent.featureRelationship.append(FeatureRelationship(
+                        id=feature_id, name=feature_id, relationshipType="composedOf",
+                        validFor=None, type=None
+                    ))
 
 class FeatureYangData(object):
-    children: dict[ygdata.Id, list[FeatureYangData]]
-    keys: dict[str, value]
+    currentPathId: str
+    characteristics: list[Characteristic]
+    features: list[Feature]
 
-    def __init__(self, characteristics: list[Characteristic]):
+    def __init__(self, currentPathId: str, characteristics: list[Characteristic], features: list[Feature]):
+        self.currentPathId = currentPathId
         self.characteristics = characteristics
-        self.children = {}
-        self.keys = {}
+        self.features = features
 
-    mut def add_children(self, root: yschema.DRoot, schema: yschema.DNodeInner, children: dict[str, list[Feature]], parent: str):
-        seen: set[str] = set()
-        for feature in children[parent]:
-            name = feature.name!
-            child = schema.get(name)
-            if cfs.is_tmf_cfs_service(child):
-                raise ValueError("Service {name} cannot be a feature")
-            data = FeatureYangData(feature.featureCharacteristic)
-            if isinstance(child, yschema.DList):
-                parts = []
-                for key in child.key:
-                    leaf = child.get(key)
-                    if isinstance(leaf, yschema.DLeaf):
-                        item = data.take_leaf(root, leaf, False, [])
-                        if item is None:
-                            raise ValueError("Missing key {key} for feature {name}")
-                        val = item!.val!
-                        data.keys[key] = val
-                        parts.append(ygdata.key_str_part(val))
-                feature.instance_key = ",".join(parts)
-                data.add_children(root, child, children, feature.id!)
-            elif isinstance(child, yschema.DContainer):
-                data.add_children(root, child, children, feature.id!)
-            else:
-                raise ValueError("Invalid feature {name}")
-            key = std.json.encode_list([name, feature.instance_key])
-            if key in seen:
-                raise ValueError("Duplicate feature instance {name}")
-            seen.add(key)
-            if child.gname not in self.children:
-                self.children[child.gname] = []
-            self.children[child.gname].append(data)
+    def _get_direct_feature(self, name: str) -> ?Feature:
+        parent_segments = _split_feature_id_segments(self.currentPathId)
+        for feature in self.features:
+            feature_id = feature.id
+            if feature_id is not None:
+                feature_segments = _split_feature_id_segments(feature_id)
+                if len(feature_segments) != len(parent_segments) + 1:
+                    continue
+                if feature_segments[:-1] != parent_segments:
+                    continue
+                parsed = _parse_xpath_segment(feature_segments[-1])
+                if parsed.name != name or len(parsed.key_values) > 0:
+                    continue
+                return feature
+        return None
+
+    def _get_direct_list_features(self, name: str) -> list[(key: dict[str, value], feature: Feature)]:
+        parent_segments = _split_feature_id_segments(self.currentPathId)
+        direct_features: list[(key: dict[str, value], feature: Feature)] = []
+        for feature in self.features:
+            feature_id = feature.id
+            if feature_id is not None:
+                feature_segments = _split_feature_id_segments(feature_id)
+                if len(feature_segments) != len(parent_segments) + 1:
+                    continue
+                if feature_segments[:-1] != parent_segments:
+                    continue
+                parsed = _parse_xpath_segment(feature_segments[-1])
+                if parsed.name != name or len(parsed.key_values) == 0:
+                    continue
+                direct_features.append((key=parsed.key_values, feature=feature))
+        return direct_features
 
 
 extension FeatureYangData (ydata.YangData):
     def take_container(self, schema: yschema.DContainer, ns_qualified: bool, path: list[ydata.PathElement]=[]) -> ?(op: ?str, val: ?value):
-        entries = self.children.get_def(schema.gname, [])
-        if entries:
-            return (op=None, val=entries[0])
+        feature = self._get_direct_feature(schema.name)
+        if feature is not None:
+            feature_id = feature.id
+            if feature_id is not None:
+                return (op=None, val=FeatureYangData(feature_id, feature.featureCharacteristic, self.features))
         return None
 
     def take_list(self, schema: yschema.DList, ns_qualified: bool, path: list[ydata.PathElement]=[]) -> list[(op: ?str, key: dict[str, value], val: value)]:
-        return [(op=None, key=data.keys, val=data) for data in self.children.get_def(schema.gname, [])]
+        direct_features = self._get_direct_list_features(schema.name)
+        list_entries: list[(op: ?str, key: dict[str, value], val: value)] = []
+        for entry in direct_features:
+            feature_id = entry.feature.id
+            current_path_id = feature_id if feature_id is not None else self.currentPathId
+            list_entries.append((op=None, key=entry.key, val=FeatureYangData(current_path_id, entry.feature.featureCharacteristic, self.features)))
+        return list_entries
 
     def take_leaf(self, root: yschema.DRoot, schema: yschema.DLeaf, ns_qualified: bool, path: list[ydata.PathElement]=[]) -> ?(op: ?str, val: ?value):
         for entry in self.characteristics:
@@ -172,366 +303,268 @@ extension FeatureYangData (ydata.YangData):
                 raise ydata.YangValidationError(path, schema.type, leaflist_data)
         return []
 
-def from_characteristic(root: yschema.DRoot, data: list[Characteristic], features: ?list[Feature]=None, loose: bool=False, root_path: ?list[str]=None) -> ygdata.Container:
+def from_characteristic(root: yschema.DRoot, data: list[Characteristic], features: ?list[Feature]=None, path_id: ?str=None, loose: bool=False, root_path: ?list[str]=None) -> ygdata.Container:
     def type_narrower(v):
         if isinstance(v, FeatureYangData):
             return v
         raise ValueError("Value is not FeatureYangData: {type(v)}")
 
-    path = root_path if root_path is not None else []
-    source = FeatureYangData(data)
-    if features is not None and features:
-        node: yschema.DNode = root
-        for segment in path:
-            local, module = ydata.parse_qualified_name(segment)
-            node = node.get(local, module=module)
-        if isinstance(node, yschema.DNodeInner):
-            source.add_children(root, node, _feature_children(features), "")
-    return ydata.from_data(root, source, type_narrower, loose, path)
+    normalized_features = features if features is not None else []
+    normalized_path_id = path_id if path_id is not None else ""
+    normalized_root_path = root_path if root_path is not None else []
+    return ydata.from_data(root, FeatureYangData(normalized_path_id, data, normalized_features), type_narrower, loose, normalized_root_path)
 
+def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, service_id: ?str = None) -> ?value:
+    multiple = service_id is None
+    requested_service_id = service_id
+    services_json = []
+    tmf_spec = cfs.services_from_schema(top_schema)
 
-def _records(layer_config: ?ygdata.Node) -> ygdata.List:
-    services = layer_config?.get_opt_cnt(_q("tmf-store"))?.get_opt_cnt(_q("tmf640"))?.get_opt_list(_q("service"))
-    return services if services is not None else ygdata.List([_q("id")])
-
-
-def _resolve(layer: ygdata.Node, record: ygdata.Node, spec: cfs.ServiceSpec) -> ?list[ygdata.Node]:
-    """The private locator contains a schema path followed by gdata list keys.
-    Only traverse nodes of the annotated specification, never arbitrary stored paths.
-    """
-    path = std.json.decode_list(record.get_str(_q("instancePath")))
-    stored_path = path[0] if path else None
-    if not (isinstance(stored_path, str) and stored_path == spec.path):
-        raise ValueError("Stored location does not match service specification {spec.id}")
-    current = layer
-    entries: list[ygdata.Node] = []
-    for node in spec.nodes:
-        child = current.children.get(node.gname)
-        if isinstance(node, yschema.DList):
-            pos = len(entries) + 1
-            if pos >= len(path):
-                raise ValueError("Incomplete service location")
-            key = path[pos]
-            if isinstance(key, str) and isinstance(child, ygdata.List):
-                entry = child.get_opt_list_entry(key)
-                if entry is not None:
-                    entries.append(entry)
-                    current = entry
+    services = layer_config.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
+    if isinstance(services, ygdata.List):
+        for s in services.elements.values():
+            schema = top_schema
+            sid = get_child_str(s, _q("id"))
+            if not multiple and requested_service_id != sid:
+                continue
+            sid_segments = _split_xpath_segments(sid)
+            spec_id = cfs.service_specification_id_from_path([_parse_xpath_segment(segment).name for segment in sid_segments])
+            if spec_id not in tmf_spec:
+                raise ValueError("Invalid service id {sid}: {spec_id} is not a service specification")
+            service = Service.from_gdata(s)
+            _derive_feature_relationships(service.feature)
+            config = layer_config
+            for path_element in sid_segments[:-1]:
+                parsed = _parse_xpath_segment(path_element)
+                # TODO: include namespace qualifier in service id path (like in JSON, module name)
+                schema = schema.get(parsed.name)
+                if len(parsed.key_values) > 0:
+                    config = config.children[schema.gname]
+                    entry = None
+                    if isinstance(config, ygdata.List):
+                        for element in config.elements.values():
+                            if _list_entry_matches_xpath_keys(element, config.keys, parsed.key_values):
+                                entry = element
+                                break
+                    if entry is not None:
+                        config = entry
                 else:
-                    return None
-            else:
-                return None
-        elif isinstance(child, ygdata.Container):
-            current = child
-        else:
-            return None
-    if len(path) != len(entries) + 1:
-        raise ValueError("Invalid service location")
-    return entries
+                    config = config.children[schema.gname]
 
+            last_path_element = sid_segments[-1]
+            last_parsed = _parse_xpath_segment(last_path_element)
+            schema = schema.get(last_parsed.name)
+            config = config.children[schema.gname]
+            if isinstance(config, ygdata.List):
+                if multiple:
+                    for element in config.elements.values():
+                        if _list_entry_matches_xpath_keys(element, config.keys, last_parsed.key_values):
+                            add_leaf_properties_to_service_characteristics(element, service)
+                            _normalize_service_hrefs(service)
+                            services_json.append(service.to_json())
+                            break
+                else:
+                    for element in config.elements.values():
+                        if _list_entry_matches_xpath_keys(element, config.keys, last_parsed.key_values):
+                            add_leaf_properties_to_service_characteristics(element, service)
+                            _normalize_service_hrefs(service)
+                            return service.to_json()
 
-def _specification(specs: dict[str, cfs.ServiceSpec], id: str) -> cfs.ServiceSpec:
-    spec = specs.get(id)
-    if spec is not None:
-        return spec
-    raise ValueError("Unknown service specification {id}")
-
-
-def _render(layer: ygdata.Node, record: ygdata.Node, specs: dict[str, cfs.ServiceSpec]) -> ?dict[str, ?value]:
-    service = Service.from_gdata(record)
-    spec = _specification(specs, service.serviceSpecification.id)
-    entries = _resolve(layer, record, spec)
-    if entries is not None and entries:
-        gd = entries[-1]
-        _add_leaf_properties_to_characteristics(gd, service.serviceCharacteristic)
-        _fill_features(gd, spec.nodes[-1], _feature_children(service.feature), "")
-        service.href = _service_href(service.id!)
-        service.serviceSpecification.href = tmf_ids.specification_href(spec.id)
-        return _compact_tmf_json_object(service.to_json())
-    return None
-
+    if multiple:
+        return services_json
 
 def get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, service_id: str) -> ?dict[str, ?value]:
-    try:
-        id = tmf_ids.canonical(service_id)
-    except ValueError:
-        return None
-    record = _records(layer_config).get_opt_list_entry(id)
-    if record is not None:
-        return _render(layer_config, record, cfs.services_from_schema(top_schema))
-    return None
-
+    service = _get_service_json(layer_config, top_schema, service_id)
+    if service is not None:
+        if isinstance(service, dict):
+            return _compact_tmf_json_object(service)
 
 def get_service_list_json(layer_config: ygdata.Node, top_schema: yschema.DRoot) -> list[dict[str, ?value]]:
-    result = []
-    specs = cfs.services_from_schema(top_schema)
-    for record in _records(layer_config).elements.values():
-        data = _render(layer_config, record, specs)
-        if data is not None:
-            result.append(data)
-    return result
+    services = _get_service_json(layer_config, top_schema)
+    if services is not None:
+        if isinstance(services, list):
+            return _compact_tmf_json_list(services)
+    return []
 
+def get_service_specification_id(s: ?object) -> str:
+    if isinstance(s, Service):
+        s_spec = s.serviceSpecification
+        if s_spec is not None:
+            s_spec_id = s_spec.id
+            if s_spec_id is not None:
+                return s_spec_id
+    elif isinstance(s, ServiceRefOrValue):
+        s_spec = s.serviceSpecification
+        if s_spec is not None:
+            s_spec_id = s_spec.id
+            if s_spec_id is not None:
+                return s_spec_id
+    raise ValueError("Service specification ID not found in Service(RefOrValue)")
 
-def _fill_features(gd: ygdata.Node, schema: yschema.DNodeInner, children: dict[str, list[Feature]], parent: str):
-    for feature in children[parent]:
-        child = schema.get(feature.name!)
-        if cfs.is_tmf_cfs_service(child):
-            raise ValueError("Invalid stored feature {child.name}")
-        if isinstance(child, yschema.DNodeInner):
-            stored = gd.children.get(child.gname)
-            node = stored.get_opt_list_entry(feature.instance_key!) if isinstance(stored, ygdata.List) else stored
-            if isinstance(node, ygdata.Container):
-                _add_leaf_properties_to_characteristics(node, feature.featureCharacteristic)
-                _fill_features(node, child, children, feature.id!)
+def _normalize_service_hrefs(service: ?object) -> None:
+    if isinstance(service, Service):
+        sid = service.id
+        if sid is not None:
+            service.href = _service_href(sid)
+        for relationship in service.serviceRelationship:
+            _normalize_service_hrefs(relationship.service)
+        for supporting_service in service.supportingService:
+            _normalize_service_hrefs(supporting_service)
+    elif isinstance(service, ServiceRefOrValue):
+        sid = service.id
+        if sid is not None:
+            service.href = _service_href(sid)
+        for relationship in service.serviceRelationship:
+            _normalize_service_hrefs(relationship.service)
+        for supporting_service in service.supportingService:
+            _normalize_service_hrefs(supporting_service)
 
-
-def _service_ref(id: str) -> ServiceRefOrValue:
-    return ServiceRefOrValue.from_json({"id": id, "href": _service_href(id), "@type": "ServiceRef"})
-
-
-def _resolve_links(entries: list[dict[str, ?value]], field: str):
-    """Resolve request names to the UUIDs stored on the target objects."""
-    by_name: dict[str, list[str]] = {}
-    for entry in entries:
-        name = get_str(entry, "name")
-        if not name.strip():
-            raise ValueError("Expected a nonempty name for {field} target")
-        if name not in by_name:
-            by_name[name] = []
-        by_name[name].append(get_str(entry, "id"))
-
-    for entry in entries:
-        if field not in entry:
-            continue
-        resolved: list[dict[str, ?value]] = []
-        seen: set[str] = set()
-        for link in get_list(entry.get(field)):
-            name = get_str(link, "name")
-            if name not in by_name or name in seen:
-                raise ValueError("Unknown or duplicate {field} target {name}")
-            seen.add(name)
-            # One composedOf link covers all keyed entries of a child list.
-            targets = by_name[name]
-            if len(targets) > 1 and not (field == "featureRelationship" and get_str(link, "relationshipType") == "composedOf"):
-                raise ValueError("Ambiguous {field} target {name}")
-            for target in targets:
-                ref = dict(link.items())
-                ref["id"] = target
-                resolved.append(ref)
-        entry[field] = resolved
-
-
-def _prepare_service(data: dict[str, ?value], new_id: mut() -> str) -> dict[str, ?value]:
-    """Assign UUIDs, then resolve forward and backward links within this service."""
-    features: list[dict[str, ?value]] = []
-    characteristics: list[dict[str, ?value]] = []
-
-    def prepare(obj: dict[str, ?value], kind: str) -> dict[str, ?value]:
-        result = dict(obj.items())
-        characteristic = kind in ["serviceCharacteristic", "featureCharacteristic", "ServiceRelationshipCharacteristic"]
-        created = kind in ["feature", "note"] or characteristic
-        if "id" in obj and (created or kind in ["featureRelationship", "characteristicRelationship"]):
-            raise ValueError("The server assigns {kind} IDs")
-        if created:
-            result["id"] = new_id()
-        if kind == "feature":
-            features.append(result)
-        elif characteristic:
-            characteristics.append(result)
-
-        for key, item in obj.items():
-            if key in ["id", "itemId", "serviceOrderId"]:
-                result[key] = tmf_ids.canonical(get_str(obj, key))
-            elif key != "value":  # Characteristic values are opaque to TMF.
-                if isinstance(item, dict):
-                    result[key] = prepare(item, key)
-                elif isinstance(item, list):
-                    result[key] = [prepare(entry, key) for entry in get_list(item)]
+def get_key_values(gd: ygdata.Node, schema: yschema.DNode) -> dict[str, str]:
+    if isinstance(schema, yschema.DList):
+        result = {}
+        for key_name, key in zip(schema.key, schema.key_gnames):
+            try:
+                v = gd.children[key]
+                if isinstance(v, ygdata.Leaf):
+                    result[key_name] = _value_to_xpath_string(v.val)
+                else:
+                    raise NotImplementedError("Service characteristic key {key} is of type {type(v)}, expected Leaf")
+            except KeyError:
+                raise ValueError("Service characteristic key {key} not found in transform data")
         return result
+    raise NotImplementedError("Expected DList schema for service specification")
 
-    payload = prepare(data, "service")
-    _resolve_links(features, "featureRelationship")
-    _resolve_links(characteristics, "characteristicRelationship")
-    return payload
+def get_key_value(gd: ygdata.Node, schema: yschema.DNode) -> str:
+    if isinstance(schema, yschema.DList):
+        key_values = get_key_values(gd, schema)
+        if len(schema.key) == 0:
+            raise ValueError("Expected at least one key in service specification")
+        return key_values[schema.key[0]]
+    raise NotImplementedError("Expected DList schema for service specification")
 
+def add_key_properties_to_service(service: ?object, gd: ygdata.Node, schema: yschema.DNode, aggregate_tmf_id: str) -> str:
+    if isinstance(service, Service):
+        tmf_id = _xpath_segment_for_list_entry(schema, gd)
+        aggregate_tmf_id = _append_xpath_segment(aggregate_tmf_id, tmf_id)
+        service.id = aggregate_tmf_id
+        service.name = get_key_value(gd, schema)
+        service.href = _service_href(aggregate_tmf_id)
+        return aggregate_tmf_id
+    if isinstance(service, ServiceRefOrValue):
+        tmf_id = _xpath_segment_for_list_entry(schema, gd)
+        aggregate_tmf_id = _append_xpath_segment(aggregate_tmf_id, tmf_id)
+        service.id = aggregate_tmf_id
+        service.name = get_key_value(gd, schema)
+        service.href = _service_href(aggregate_tmf_id)
+        return aggregate_tmf_id
+    raise ValueError("Unsupported service type for adding key properties")
 
-def _check_characteristics(groups: list[list[Characteristic]]):
-    ids: set[str] = set()
-    for group in groups:
-        names: set[str] = set()
-        for c in group:
-            if c.id in ids or c.name in names:
-                raise ValueError("Duplicate characteristic {c.name}")
-            ids.add(c.id)
-            names.add(c.name)
-    for group in groups:
-        for c in group:
-            for rel in c.characteristicRelationship:
-                if rel.id is None or rel.id! not in ids:
-                    raise ValueError("Unknown characteristic relationship target")
+def find_supporting_service_by_path(service: ?object, path: str) -> ?ServiceRefOrValue:
+    if isinstance(service, Service):
+        for ss in service.supportingService:
+            if get_service_specification_id(ss) == path:
+                return ss
+            return find_supporting_service_by_path(ss, path)
+    elif isinstance(service, ServiceRefOrValue):
+        current_service_ss = service.supportingService
+        for ss in current_service_ss:
+            if get_service_specification_id(ss) == path:
+                return ss
+            return find_supporting_service_by_path(ss, path)
 
+def json_to_gdata(data: dict[str, ?value], top_schema: yschema.DRoot) -> (ygdata.Node, str):
+    tmf_spec = cfs.services_from_schema(top_schema)
+    service = Service.from_json(data)
+    if service.serviceSpecification.id not in tmf_spec:
+        raise ValueError("Invalid service specification {service.serviceSpecification.id}")
 
-class _Location(object):
-    def __init__(self, id: str, spec: cfs.ServiceSpec, entries: list[ygdata.Node]):
-        self.id = id
-        self.spec = spec
-        self.entries = entries
+    schema = top_schema
+    root_path = []
+    ret = ygdata.Container()
+    current_node = ret
+    # the node holding the list that current_node is, and the list's name
+    # Where the list for the current path element is, to put its entry in
+    list_parent: ygdata.Node = ret
+    list_name: ?ygdata.Id = None
+    current_path = ""
+    aggregate_tmf_id = ""
 
-
-class _Creation(object):
-    """Assemble all CFS edits, service records and uniqueness checks in one edit."""
-    services: list[ygdata.Node]
-    bindings: list[ygdata.Node]
-    locations: set[str]
-    edit: ygdata.Node
-
-    def __init__(self, root: yschema.DRoot, layer: ygdata.Node, new_id: mut() -> str):
-        self.root = root
-        self.layer = layer
-        self.specs = cfs.services_from_schema(root)
-        self.records = _records(layer)
-        self.index = layer.get_opt_cnt(_q("tmf-store"))?.get_opt_cnt(_q("tmf640"))?.get_opt_list(_q("binding"))
-        self.new_id = new_id
-        self.services = []
-        self.bindings = []
-        self.locations = set()
-        self.edit = ygdata.Container()
-        self.existing_root = False
-
-    def existing(self, ref: dict[str, ?value]) -> _Location:
-        id = tmf_ids.canonical(get_str(ref, "id"))
-        record = self.records.get_opt_list_entry(id)
-        if record is not None:
-            spec = _specification(self.specs, record.get_cnt(_q("serviceSpecification")).get_str(_q("id")))
-            supplied = get_opt_obj(ref, "serviceSpecification")
-            if supplied is not None and tmf_ids.canonical(get_str(supplied, "id")) != spec.id:
-                raise ValueError("Mismatched specification for service {id}")
-            entries = _resolve(self.layer, record, spec)
-            if entries is not None:
-                return _Location(id, spec, entries)
-        raise ValueError("Unknown service reference {id}")
-
-    mut def create(self, data: dict[str, ?value], inline: bool=False) -> _Location:
-        supports: list[_Location] = []
-        for obj in get_list(data.get("supportingService")):
-            if "id" in obj:
-                if "serviceCharacteristic" in obj or "feature" in obj or "supportingService" in obj:
-                    raise ValueError("Use a reference or an inline supporting service")
-                supports.append(self.existing(obj))
-            else:
-                supports.append(self.create(obj, inline=True))
-
-        payload = dict(data.items())
-        if "supportingService" in payload:
-            payload.pop("supportingService")
-        service = Service.from_json(_prepare_service(payload, self.new_id))
-        service.supportingService = [_service_ref(s.id) for s in supports]
-        for rel in service.serviceRelationship:
-            target = self.existing(rel.service.to_json())
-            rel.service = _service_ref(target.id)
-        spec = _specification(self.specs, service.serviceSpecification.id)
-        service.serviceSpecification.href = tmf_ids.specification_href(spec.id)
-        groups = [service.serviceCharacteristic] + [f.featureCharacteristic for f in service.feature]
-        _check_characteristics(groups + [r.serviceRelationshipCharacteristic for r in service.serviceRelationship])
-        for feature in service.feature:
-            for link in feature.featureRelationship:
-                if link.relationshipType is None:
-                    raise ValueError("Feature relationship needs relationshipType")
-        gd = from_characteristic(self.root, service.serviceCharacteristic, service.feature, root_path=[cfs.qualified(n) for n in spec.nodes])
-        # Each enclosing list must be identified by a supporting service.
-        # A reference to the closest ancestor also supplies its own ancestors.
-        ancestors = [n for n in spec.nodes[:-1] if isinstance(n, yschema.DList)]
-        entries: list[ygdata.Node] = []
-        for support in supports:
-            if spec.path.startswith(support.spec.path + "/"):
-                if entries:
-                    raise ValueError("Ambiguous supporting service for {spec.name}")
-                entries = list(support.entries)
-        if len(entries) != len(ancestors):
-            raise ValueError("Missing supporting service for {spec.name}")
-        entries.append(gd)
-        path: list[?value] = [spec.path]
-        pos = 0
-        for n in spec.nodes:
-            if isinstance(n, yschema.DList):
-                path.append(entries[pos].key_str(n.key_gnames))
-                pos += 1
-        location = std.json.encode_list(path)
-        binding = self.index?.get_opt_list_entry(ygdata.key_str_part(location))
-        if binding is not None:
-            id = binding.get_str(_q("serviceId"))
-            stored = self.records.get_list_entry(id)
-            if stored.get_str(_q("instancePath")) != location:
-                raise ValueError("Inconsistent service binding")
-            if inline:
-                return self.existing({"id": id})
-            # Keep the proposed edit for the caller's write permission check.
-            # No part of it may be committed when the root already exists.
-            self.existing_root = True
+    for path_element in cfs.split_service_specification_id(service.serviceSpecification.id):
+        current_path = cfs.append_service_specification_id(current_path, path_element)
+        schema = schema.get(path_element)
+        root_path.append("{schema.module}:{schema.name}")
+        if isinstance(schema, yschema.DContainer):
+            current_node.children[schema.gname] = ygdata.Container(ns=schema.namespace, module=schema.module)
+            current_node = current_node.children[schema.gname]
+            aggregate_tmf_id = _append_xpath_segment(aggregate_tmf_id, path_element)
+        elif isinstance(schema, yschema.DList):
+            list_parent = current_node
+            list_name = schema.gname
+            current_node.children[schema.gname] = ygdata.List(
+                schema.key_gnames, ns=schema.namespace, module=schema.module)
+            list_parent = current_node
+            list_name = schema.gname
+            current_node = current_node.children[schema.gname]
         else:
-            if location in self.locations:
-                raise ValueError("Duplicate service in request")
-            self.locations.add(location)
-            id = self.new_id()
-        service.id = id
-        service.href = _service_href(id)
-        last = spec.nodes[-1]
-        if isinstance(last, yschema.DList):
-            service.name = ygdata.yang_str(gd.get_leaf(last.key_gnames[0]).val)
-        else:
-            raise ValueError("Expected a list for {spec.name}")
-        record = service.to_gdata()
-        record.children[_q("instancePath")] = ygdata.Leaf(location)
-        self.services.append(ygdata.Create(record.children))
-        # Create only the TMF records. The CFS may already have been configured
-        # through RESTCONF or NETCONF, in which case we merge into that data.
-        self.bindings.append(ygdata.Create({
-            _q("instancePath"): ygdata.Leaf(location), _q("serviceId"): ygdata.Leaf(id)
-        }))
-        branch: ygdata.Node = gd
-        for i in range(len(spec.nodes)-1, -1, -1):
-            node = spec.nodes[i]
-            if isinstance(node, yschema.DList):
-                pos -= 1
-                if i < len(spec.nodes)-1:
-                    for key in node.key_gnames:
-                        branch.children[key] = entries[pos].get_leaf(key)
-                branch = ygdata.List(node.key_gnames, [branch], ns=node.namespace, module=node.module)
-            elif isinstance(node, yschema.DContainer):
-                branch = ygdata.Container(branch.children, ns=node.namespace, module=node.module, presence=node.presence)
-            branch = ygdata.Container({node.gname: branch})
-        self.edit = ygdata.merge(self.edit, branch)
-        return _Location(id, spec, entries)
+            raise NotImplementedError("Unexpected schema node {schema.name} in path resolution, expected a container or list")
 
+        ss = find_supporting_service_by_path(service, current_path)
+        if ss is not None:
+            gd = from_characteristic(top_schema, ss.serviceCharacteristic, ss.feature, root_path=root_path)
+            if gd is not None:
+                if isinstance(current_node, ygdata.List) and list_name is not None:
+                    list_parent.children[list_name] = current_node.like([gd])
+                aggregate_tmf_id = add_key_properties_to_service(ss, gd, schema, aggregate_tmf_id)
+                current_node = gd
 
-mut def prepare_post[R(Random)](data: dict[str, ?value], top_schema: yschema.DRoot, rand: R, layer_config: ?ygdata.Node=None) -> (proposed: ygdata.Node, id: str, existing: bool):
-    """Prepare a POST for authorization. Only apply the edit for a new root."""
-    if "id" in data:
-        raise ValueError("The server assigns service IDs")
-    def new_id() -> str:
-        return tmf_ids.uuid4(rand)
-    creation = _Creation(top_schema, layer_config if layer_config is not None else ygdata.Container(), new_id)
-    root = creation.create(data)
-    creation.edit.children[_q("tmf-store")] = ygdata.Container({
-        _q("tmf640"): ygdata.Container({
-            _q("service"): ygdata.List([_q("id")], creation.services),
-            _q("binding"): ygdata.List([_q("instancePath")], creation.bindings)
-        })
-    }, ns=_NS_TMF, module="stratoweave-tmf")
-    return (proposed=creation.edit, id=root.id, existing=creation.existing_root)
+    gd = from_characteristic(top_schema, service.serviceCharacteristic, service.feature, root_path=root_path)
+    if isinstance(current_node, ygdata.List) and list_name is not None:
+        list_parent.children[list_name] = current_node.like([gd])
 
+    aggregate_tmf_id = add_key_properties_to_service(service, gd, schema, aggregate_tmf_id)
+    ret.children[_q("tmf-store")] = ygdata.Container({
+            _q("tmf640"): ygdata.Container({
+                _q("service"): ygdata.List([_q("id")], [service.to_gdata()])})
+                }, ns="http://stratoweave.org/yang/stratoweave-tmf", module="stratoweave-tmf")
 
-mut def json_to_gdata[R(Random)](data: dict[str, ?value], top_schema: yschema.DRoot, rand: R, layer_config: ?ygdata.Node=None) -> (ygdata.Node, str):
-    """Return the atomic creation edit (empty on a retry) and the root UUID."""
-    post = prepare_post(data, top_schema, rand, layer_config)
-    return (ygdata.Container() if post.existing else post.proposed, post.id)
+    return (ret, aggregate_tmf_id)
 
+def _value_to_xpath_string(v) -> str:
+    if isinstance(v, PartialIdentityref):
+        if v.mod is not None:
+            return "{v.mod}:{v.val}"
+        if v.pfx is not None:
+            return "{v.pfx}:{v.val}"
+        return v.val
+    json_value = ygdata.json_val(v)
+    if isinstance(json_value, bool):
+        return "true" if json_value else "false"
+    if isinstance(json_value, str):
+        return json_value
+    if isinstance(json_value, int):
+        return str(json_value)
+    if isinstance(json_value, u64):
+        return str(json_value)
+    if isinstance(json_value, float):
+        return str(json_value)
+    raise NotImplementedError("Unsupported xpath key type {type(v)}")
+
+def _value_matches_xpath_string(v, expected: str) -> bool:
+    if isinstance(v, Identityref):
+        return expected in [v.val, "{v.mod}:{v.val}", "{v.pfx}:{v.val}"]
+    if isinstance(v, PartialIdentityref):
+        candidates = [v.val]
+        if v.mod is not None:
+            candidates.append("{v.mod}:{v.val}")
+        if v.pfx is not None:
+            candidates.append("{v.pfx}:{v.val}")
+        return expected in candidates
+    return _value_to_xpath_string(v) == expected
 
 def _json_safe_value(v):
     if isinstance(v, PartialIdentityref):
-        return "{v.mod}:{v.val}" if v.mod is not None else v.val
+        return _value_to_xpath_string(v)
     return ygdata.json_val(v)
-
 
 def _add_leaf_properties_to_characteristics(gd: ygdata.Node, characteristics: list[Characteristic]) -> None:
 
@@ -549,6 +582,52 @@ def _add_leaf_properties_to_characteristics(gd: ygdata.Node, characteristics: li
                         chr.valueType = cfs.gdata_type_to_tmf_type(v)
                         chr.value = [_json_safe_value(e.val) for e in v.entries]
                         break
+
+def _get_feature_gdata(gd: ygdata.Node, feature_id: ?str) -> ?ygdata.Node:
+    if isinstance(feature_id, str):
+        current: ygdata.Node = gd
+        for segment in _split_feature_id_segments(feature_id):
+            if not isinstance(current, ygdata.Container):
+                return None
+            parsed = _parse_xpath_segment(segment)
+            child = None
+            for child_id, child_node in current.children.items():
+                if child_id.name == parsed.name:
+                    child = child_node
+                    break
+            if child is None:
+                return None
+            if len(parsed.key_values) > 0:
+                if isinstance(child, ygdata.List):
+                    entry = None
+                    for element in child.elements.values():
+                        if _list_entry_matches_xpath_keys(element, child.keys, parsed.key_values):
+                            entry = element
+                            break
+                    if isinstance(entry, ygdata.Container):
+                        current = entry
+                    else:
+                        return None
+                else:
+                    return None
+            elif isinstance(child, ygdata.Container):
+                current = child
+            elif isinstance(child, ygdata.List):
+                current = child
+            elif isinstance(child, ygdata.Leaf):
+                current = child
+            elif isinstance(child, ygdata.LeafList):
+                current = child
+            else:
+                return None
+        return current
+
+def add_leaf_properties_to_service_characteristics(gd: ygdata.Node, service: Service) -> None:
+    _add_leaf_properties_to_characteristics(gd, service.serviceCharacteristic)
+    for feature in service.feature:
+        feature_gd = _get_feature_gdata(gd, feature.id)
+        if feature_gd is not None:
+            _add_leaf_properties_to_characteristics(feature_gd, feature.featureCharacteristic)
 
 def get_opt_obj(d: dict[str, ?value], key: str) -> ?dict[str, ?value]:
     v = d.get(key)
@@ -657,6 +736,12 @@ def get_service_ref_or_value(d: dict[str, ?value], key: str) -> ServiceRefOrValu
         return ServiceRefOrValue.from_json(v)
     raise ValueError("Expected dict for key {key}")
 
+def get_child_service_ref_or_value(node: ygdata.Node, child_name: ygdata.Id) -> ServiceRefOrValue:
+    child = node.children.get(child_name)
+    if isinstance(child, ygdata.Container):
+        return ServiceRefOrValue.from_gdata(child)
+    raise ValueError("Expected container child {child_name}")
+
 def get_opt_time_period(d: dict[str, ?value], key: str) -> ?TimePeriod:
     v = d.get(key)
     if isinstance(v, dict):
@@ -683,16 +768,9 @@ def add_opt_leafs_to_gdata(elements: dict[ygdata.Id, ygdata.Node], properties: l
             elements[prop_name] = ygdata.Leaf(p)
 
 def get_list(val: ?value) -> list[dict[str, ?value]]:
-    result: list[dict[str, ?value]] = []
     if isinstance(val, list):
-        for item in val:
-            if isinstance(item, dict):
-                result.append(item)
-            else:
-                raise ValueError("Expected an array of TMF objects")
-    elif val is not None:
-        raise ValueError("Expected an array of TMF objects")
-    return result
+        return val
+    return []
 
 def get_yang_list_elements(yl: ?ygdata.Node) -> list[ygdata.Node]:
     if isinstance(yl, ygdata.List):
@@ -866,7 +944,7 @@ class Service(object):
                 get_child_service_specification_ref(gd, _q("serviceSpecification")),
                 get_opt_child_str(gd, _q("state")),
                 list(map(ResourceRef.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingResource"))))),
-                [_service_ref(id) for id in gd.get_opt_strs(_q("supportingService"))],
+                list(map(ServiceRefOrValue.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingService"))))),
                 get_opt_child_str(gd, _q("type")),
             )
         raise ValueError("Unsupported gdata node type")
@@ -900,11 +978,11 @@ class Service(object):
         elements[_q("place")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.place])
         elements[_q("relatedEntity")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.relatedEntity])
         elements[_q("relatedParty")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.relatedParty])
-        elements[_q("serviceCharacteristic")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.serviceCharacteristic])
+        elements[_q("serviceCharacteristic")] = ygdata.List([_q("name")], [entry.to_gdata() for entry in self.serviceCharacteristic])
         elements[_q("serviceOrderItem")] = ygdata.List([_q("itemId")], [entry.to_gdata() for entry in self.serviceOrderItem])
-        elements[_q("serviceRelationship")] = ygdata.List([_q("service")], [entry.to_gdata() for entry in self.serviceRelationship])
+        elements[_q("serviceRelationship")] = ygdata.List([_q("relationshipType")], [entry.to_gdata() for entry in self.serviceRelationship])
         elements[_q("supportingResource")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingResource])
-        elements[_q("supportingService")] = ygdata.LeafList([ygdata.LeafListEntryMerge(entry.id!) for entry in self.supportingService])
+        elements[_q("supportingService")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingService])
 
         return ygdata.Container(elements)
 
@@ -1088,11 +1166,8 @@ class Feature(object):
     featureRelationship: list[FeatureRelationship]
     type: ?str
 
-    instance_key: ?str
-
     def __init__(self, id: ?str, isBundle: ?bool, isEnabled: ?bool, name: ?str, constraint: list[ConstraintRef], featureCharacteristic: list[Characteristic], featureRelationship: list[FeatureRelationship], type: ?str):
         self.id = id
-        self.instance_key = None
         self.isBundle = isBundle
         self.isEnabled = isEnabled
         self.name = name
@@ -1129,7 +1204,7 @@ class Feature(object):
     @staticmethod
     mut def from_gdata(gd: ygdata.Node) -> Feature:
         if isinstance(gd, ygdata.Container):
-            feature = Feature(
+            return Feature(
                 get_opt_child_str(gd, _q("id")),
                 get_opt_child_bool(gd, _q("isBundle")),
                 get_opt_child_bool(gd, _q("isEnabled")),
@@ -1139,8 +1214,6 @@ class Feature(object):
                 list(map(FeatureRelationship.from_gdata, get_yang_list_elements(gd.children.get(_q("featureRelationship"))))),
                 get_opt_child_str(gd, _q("type")),
             )
-            feature.instance_key = gd.get_opt_str(_q("instanceKey"))
-            return feature
         raise ValueError("Unsupported gdata node type")
 
     mut def to_gdata(self) -> ygdata.Node:
@@ -1149,7 +1222,6 @@ class Feature(object):
             (_q("id"), self.id, "string"),
         ])
         add_opt_leafs_to_gdata(elements, [
-            (_q("instanceKey"), self.instance_key, "string"),
             (_q("isBundle"), self.isBundle, "boolean"),
             (_q("isEnabled"), self.isEnabled, "boolean"),
             (_q("name"), self.name, "string"),
@@ -1759,8 +1831,8 @@ class ServiceRelationship(object):
         if isinstance(gd, ygdata.Container):
             return ServiceRelationship(
                 get_opt_child_str(gd, _q("relationshipType")),
-                list(map(Characteristic.from_gdata, get_yang_list_elements(gd.children.get(_q("ServiceRelationshipCharacteristic"))))),
-                _service_ref(gd.get_str(_q("service"))),
+                list(map(Characteristic.from_gdata, get_yang_list_elements(gd.children.get(_q("serviceRelationshipCharacteristic"))))),
+                get_child_service_ref_or_value(gd, _q("service")),
                 get_opt_child_str(gd, _q("type")),
             )
         raise ValueError("Unsupported gdata node type")
@@ -1772,8 +1844,8 @@ class ServiceRelationship(object):
             (_q("type"), self.type, "string"),
         ])
 
-        elements[_q("service")] = ygdata.Leaf(self.service.id!)
-        elements[_q("ServiceRelationshipCharacteristic")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.serviceRelationshipCharacteristic])
+        elements[_q("service")] = self.service.to_gdata()
+        elements[_q("serviceRelationshipCharacteristic")] = ygdata.List([_q("name")], [entry.to_gdata() for entry in self.serviceRelationshipCharacteristic])
 
         return ygdata.Container(elements)
 
@@ -1931,7 +2003,7 @@ class ServiceRefOrValue(object):
                 get_child_service_specification_ref(gd, _q("serviceSpecification")),
                 get_opt_child_str(gd, _q("state")),
                 list(map(ResourceRef.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingResource"))))),
-                [_service_ref(id) for id in gd.get_opt_strs(_q("supportingService"))],
+                list(map(ServiceRefOrValue.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingService"))))),
                 get_opt_child_str(gd, _q("type")),
                 get_opt_child_str(gd, _q("referredType")),
             )
@@ -1967,11 +2039,11 @@ class ServiceRefOrValue(object):
         elements[_q("place")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.place])
         elements[_q("relatedEntity")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.relatedEntity])
         elements[_q("relatedParty")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.relatedParty])
-        elements[_q("serviceCharacteristic")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.serviceCharacteristic])
+        elements[_q("serviceCharacteristic")] = ygdata.List([_q("name")], [entry.to_gdata() for entry in self.serviceCharacteristic])
         elements[_q("serviceOrderItem")] = ygdata.List([_q("itemId")], [entry.to_gdata() for entry in self.serviceOrderItem])
-        elements[_q("serviceRelationship")] = ygdata.List([_q("service")], [entry.to_gdata() for entry in self.serviceRelationship])
+        elements[_q("serviceRelationship")] = ygdata.List([_q("relationshipType")], [entry.to_gdata() for entry in self.serviceRelationship])
         elements[_q("supportingResource")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingResource])
-        elements[_q("supportingService")] = ygdata.LeafList([ygdata.LeafListEntryMerge(entry.id!) for entry in self.supportingService])
+        elements[_q("supportingService")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingService])
 
         return ygdata.Container(elements)
 
@@ -1981,13 +2053,13 @@ def _test_tmf640_mobile_service():
         "description": "Mobile Line ",
         "feature": [
             {
-                "id": "4f7a0a4b-bf52-3189-9804-bbbba7639c7f",
+                "id": "1",
                 "isBundle": False,
                 "isEnabled": True,
                 "name": "Voice",
                 "featureCharacteristic": [
                     {
-                        "id": "4f7a0a4b-bf52-3189-9804-bbbba7639c7f",
+                        "id": "1",
                         "name": "VoiceFeatureCharacteristic",
                         "valueType": "object",
                         "value": [
@@ -2003,13 +2075,13 @@ def _test_tmf640_mobile_service():
                 "@type": "Feature"
             },
             {
-                "id": "113999b1-95db-387c-a50c-b4cbd066a1d9",
+                "id": "2",
                 "isEnabled": False,
                 "name": "Data",
                 "@type": "Feature",
                 "featureCharacteristic": [
                     {
-                        "id": "1dcf7897-1084-3af0-a650-821b60220064",
+                        "id": "75",
                         "name": "isGreen",
                         "valueType": "string",
                         "value": "enable"
@@ -2017,18 +2089,18 @@ def _test_tmf640_mobile_service():
                 ]
             },
             {
-                "id": "e36e50a6-9c3c-3be5-9840-4687daca7ce6",
+                "id": "3",
                 "isEnabled": True,
                 "name": "Messaging",
                 "featureCharacteristic": [
                     {
-                        "id": "a1c871fa-7634-34a0-9a56-1d1bd07cf8c2",
+                        "id": "74",
                         "name": "incomingSMS",
                         "valueType": "string",
                         "value": "enable"
                     },
                     {
-                        "id": "035bdd11-a6b3-374d-80b5-ca2fe66d39b1",
+                        "id": "73",
                         "name": "outgoingSMS",
                         "valueType": "string",
                         "value": "enable"
@@ -2039,13 +2111,13 @@ def _test_tmf640_mobile_service():
         ],
         "relatedParty": [
             {
-                "id": "50a6d0c5-2bc0-330a-bf7b-bdc46d5c7e76",
+                "id": "78",
                 "name": "TMF Telco",
                 "role": "Service Provider",
                 "@referredType": "Organization"
             },
             {
-                "id": "d21767cd-6388-3731-8ad0-ded984b9170c",
+                "id": "12",
                 "name": "Jean Pontus",
                 "role": "user",
                 "@referredType": "Individual"
@@ -2053,14 +2125,14 @@ def _test_tmf640_mobile_service():
         ],
         "serviceCharacteristic": [
             {
-                "id": "9b866eec-5f8c-38c3-bc66-9aa0d9a31551",
+                "id": "89",
                 "name": "MSISDN",
                 "valueType": "string",
                 "value": "415-275-7439"
             }
         ],
         "serviceSpecification": {
-            "id": "ffdd1bb5-f631-30b1-b97d-206a54f76150",
+            "id": "cfs45",
             "name": "c_Mobile",
             "@type": "ServiceSpecificationRef",
             "@referredType": "ServiceSpecification"
@@ -2069,15 +2141,15 @@ def _test_tmf640_mobile_service():
         "supportingService": [
             {
                 "serviceSpecification": {
-                    "id": "809d729a-e3e0-311b-b5d1-0414c4b386da",
-                    "href": ".../serviceCatalog/v4/serviceSpecification/809d729a-e3e0-311b-b5d1-0414c4b386da",
+                    "id": "cfs89",
+                    "href": ".../serviceCatalog/v4/serviceSpecification/cfs89",
                     "name": "c_MobileSupport",
                     "@type": "ServiceSpecificationRef",
                     "@referredType": "ServiceSpecification"
                 },
                 "serviceCharacteristic": [
                     {
-                        "id": "b8e0a226-6f4b-3b33-848c-5da367776c0f",
+                        "id": "sd-8",
                         "name": "IMSI",
                         "valueType": "string",
                         "value": "228 01 21 76510739 "
@@ -2087,8 +2159,8 @@ def _test_tmf640_mobile_service():
                 "@type": "Service"
             },
             {
-                "id": "129da57e-23cb-37bd-b86b-308ea93c214f",
-                "href": "http://serverlocation:port/serviceActivationConfiguration/v4/service/129da57e-23cb-37bd-b86b-308ea93c214f",
+                "id": "741-853",
+                "href": "http://serverlocation:port/serviceActivationConfiguration/v4/service/741-853",
                 "@referredType": "Service",
                 "@type": "ServiceRef"
             }
@@ -2101,45 +2173,45 @@ def _test_tmf640_mobile_service():
     testing.assertEqual(service.category, "MobileService")
     testing.assertEqual(service.description, "Mobile Line ")
     f0 = service.feature[0]
-    testing.assertEqual(f0.id, "4f7a0a4b-bf52-3189-9804-bbbba7639c7f")
+    testing.assertEqual(f0.id, "1")
     testing.assertEqual(f0.isBundle, False)
     testing.assertEqual(f0.isEnabled, True)
     testing.assertEqual(f0.name, "Voice")
     testing.assertEqual(len(f0.featureCharacteristic), 1)
     fc0 = f0.featureCharacteristic[0]
-    testing.assertEqual(fc0.id, "4f7a0a4b-bf52-3189-9804-bbbba7639c7f")
+    testing.assertEqual(fc0.id, "1")
     testing.assertEqual(fc0.name, "VoiceFeatureCharacteristic")
     testing.assertEqual(fc0.valueType, "object")
     f1 = service.feature[1]
-    testing.assertEqual(f1.id, "113999b1-95db-387c-a50c-b4cbd066a1d9")
+    testing.assertEqual(f1.id, "2")
     testing.assertEqual(f1.isEnabled, False)
     testing.assertEqual(f1.name, "Data")
     testing.assertEqual(len(f1.featureCharacteristic), 1)
     fc1 = f1.featureCharacteristic[0]
-    testing.assertEqual(fc1.id, "1dcf7897-1084-3af0-a650-821b60220064")
+    testing.assertEqual(fc1.id, "75")
     testing.assertEqual(fc1.name, "isGreen")
     testing.assertEqual(fc1.valueType, "string")
     f2 = service.feature[2]
-    testing.assertEqual(f2.id, "e36e50a6-9c3c-3be5-9840-4687daca7ce6")
+    testing.assertEqual(f2.id, "3")
     testing.assertEqual(f2.isEnabled, True)
     testing.assertEqual(f2.name, "Messaging")
     testing.assertEqual(len(f2.featureCharacteristic), 2)
     fc2_0 = f2.featureCharacteristic[0]
-    testing.assertEqual(fc2_0.id, "a1c871fa-7634-34a0-9a56-1d1bd07cf8c2")
+    testing.assertEqual(fc2_0.id, "74")
     testing.assertEqual(fc2_0.name, "incomingSMS")
     testing.assertEqual(fc2_0.valueType, "string")
     fc2_1 = f2.featureCharacteristic[1]
-    testing.assertEqual(fc2_1.id, "035bdd11-a6b3-374d-80b5-ca2fe66d39b1")
+    testing.assertEqual(fc2_1.id, "73")
     testing.assertEqual(fc2_1.name, "outgoingSMS")
     testing.assertEqual(fc2_1.valueType, "string")
     testing.assertEqual(len(service.relatedParty), 2)
     rp0 = service.relatedParty[0]
-    testing.assertEqual(rp0.id, "50a6d0c5-2bc0-330a-bf7b-bdc46d5c7e76")
+    testing.assertEqual(rp0.id, "78")
     testing.assertEqual(rp0.name, "TMF Telco")
     testing.assertEqual(rp0.role, "Service Provider")
     testing.assertEqual(rp0.referredType, "Organization")
     rp1 = service.relatedParty[1]
-    testing.assertEqual(rp1.id, "d21767cd-6388-3731-8ad0-ded984b9170c")
+    testing.assertEqual(rp1.id, "12")
     testing.assertEqual(rp1.name, "Jean Pontus")
     testing.assertEqual(rp1.role, "user")
     testing.assertEqual(rp1.referredType, "Individual")
@@ -2148,7 +2220,7 @@ def _test_tmf640_mobile_service():
     testing.assertEqual(service.serviceCharacteristic[0].valueType, "string")
     sspec = service.serviceSpecification
     if sspec is not None:
-        testing.assertEqual(sspec.id, "ffdd1bb5-f631-30b1-b97d-206a54f76150")
+        testing.assertEqual(sspec.id, "cfs45")
         testing.assertEqual(sspec.name, "c_Mobile")
         testing.assertEqual(sspec.type, "ServiceSpecificationRef")
         testing.assertEqual(sspec.referredType, "ServiceSpecification")
@@ -2157,20 +2229,20 @@ def _test_tmf640_mobile_service():
     ss0 = service.supportingService[0]
     ss0_sspec = ss0.serviceSpecification
     if ss0_sspec is not None:
-        testing.assertEqual(ss0_sspec.id, "809d729a-e3e0-311b-b5d1-0414c4b386da")
-        testing.assertEqual(ss0_sspec.href, ".../serviceCatalog/v4/serviceSpecification/809d729a-e3e0-311b-b5d1-0414c4b386da")
+        testing.assertEqual(ss0_sspec.id, "cfs89")
+        testing.assertEqual(ss0_sspec.href, ".../serviceCatalog/v4/serviceSpecification/cfs89")
         testing.assertEqual(ss0_sspec.name, "c_MobileSupport")
         testing.assertEqual(ss0_sspec.type, "ServiceSpecificationRef")
         testing.assertEqual(ss0_sspec.referredType, "ServiceSpecification")
     testing.assertEqual(len(ss0.serviceCharacteristic), 1)
     ss0_sc0 = ss0.serviceCharacteristic[0]
-    testing.assertEqual(ss0_sc0.id, "b8e0a226-6f4b-3b33-848c-5da367776c0f")
+    testing.assertEqual(ss0_sc0.id, "sd-8")
     testing.assertEqual(ss0_sc0.name, "IMSI")
     testing.assertEqual(ss0_sc0.valueType, "string")
     testing.assertEqual(ss0.state, "active")
     ss1 = service.supportingService[1]
-    testing.assertEqual(ss1.id, "129da57e-23cb-37bd-b86b-308ea93c214f")
-    testing.assertEqual(ss1.href, "http://serverlocation:port/serviceActivationConfiguration/v4/service/129da57e-23cb-37bd-b86b-308ea93c214f")
+    testing.assertEqual(ss1.id, "741-853")
+    testing.assertEqual(ss1.href, "http://serverlocation:port/serviceActivationConfiguration/v4/service/741-853")
     testing.assertEqual(ss1.referredType, "Service")
     testing.assertEqual(ss1.type, "ServiceRef")
     testing.assertEqual(service.type, "Service")
@@ -2179,14 +2251,14 @@ def _test_netinfra_router():
     test_tmf_payload = {
         "serviceCharacteristic": [
             {
-                "id": "1250af87-777a-34bf-b9e1-0ed45a8d9a23",
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
             }
         ],
         "serviceSpecification": {
-            "id": "c87a0d71-3613-3507-bb8d-3649fb297467",
+            "id": "spec1",
         }
     }
 
@@ -2227,14 +2299,14 @@ def _test_characteristic_type_mismatch():
     test_tmf_payload = {
         "serviceCharacteristic": [
             {
-                "id": "0e8ceb43-af61-382b-8555-69f68c5deba2",
+                "id": "leaf1",
                 "name": "leaf1",
                 "valueType": "string",
                 "value": "415-275-7439"
             }
         ],
         "serviceSpecification": {
-            "id": "c87a0d71-3613-3507-bb8d-3649fb297467",
+            "id": "spec1",
         }
     }
 
@@ -2262,14 +2334,14 @@ def _test_characteristic_number():
     test_tmf_payload = {
         "serviceCharacteristic": [
             {
-                "id": "0e8ceb43-af61-382b-8555-69f68c5deba2",
+                "id": "leaf1",
                 "name": "leaf1",
                 "valueType": "number",
                 "value": 55.7
             }
         ],
         "serviceSpecification": {
-            "id": "c87a0d71-3613-3507-bb8d-3649fb297467",
+            "id": "spec1",
         }
     }
 
@@ -2295,14 +2367,14 @@ def _test_characteristic_integer():
     test_tmf_payload = {
         "serviceCharacteristic": [
             {
-                "id": "0e8ceb43-af61-382b-8555-69f68c5deba2",
+                "id": "leaf1",
                 "name": "leaf1",
                 "valueType": "integer",
                 "value": 55
             }
         ],
         "serviceSpecification": {
-            "id": "c87a0d71-3613-3507-bb8d-3649fb297467",
+            "id": "spec1",
         }
     }
 
@@ -2326,14 +2398,14 @@ def _test_characteristic_boolean():
     test_tmf_payload = {
         "serviceCharacteristic": [
             {
-                "id": "0e8ceb43-af61-382b-8555-69f68c5deba2",
+                "id": "leaf1",
                 "name": "leaf1",
                 "valueType": "boolean",
                 "value": True
             }
         ],
         "serviceSpecification": {
-            "id": "c87a0d71-3613-3507-bb8d-3649fb297467",
+            "id": "spec1",
         }
     }
 
@@ -2357,14 +2429,14 @@ def _test_characteristic_enumeration():
     test_tmf_payload = {
         "serviceCharacteristic": [
             {
-                "id": "0e8ceb43-af61-382b-8555-69f68c5deba2",
+                "id": "leaf1",
                 "name": "leaf1",
                 "valueType": "string",
                 "value": "example"
             }
         ],
         "serviceSpecification": {
-            "id": "c87a0d71-3613-3507-bb8d-3649fb297467",
+            "id": "spec1",
         }
     }
 
@@ -2387,26 +2459,18 @@ def _test_characteristic_enumeration():
     gd = from_characteristic(s, service.serviceCharacteristic)
     return gd.prsrc()
 
-def _created(data: dict[str, ?value], schema: yschema.DRoot) -> (ygdata.Node, str):
-    edit, id = json_to_gdata(data, schema, std.random.Xoshiro256(123))
-    layer = ygdata.patch(None, edit)!
-    for record in _records(layer).elements.values():
-        for key in ["serviceDate", "startDate"]:
-            record.children[_q(key)] = ygdata.Leaf("2026-01-01T00:00:00Z")
-    return layer, id
-
-
-def _netinfra_router_fixture() -> (yschema.DRoot, dict[str, ?value]):
+def _test_json_to_gdata_netinfra_router():
     json_data = {
         "serviceCharacteristic": [
             {
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
             }
         ],
         "serviceSpecification": {
-            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"
+            "id": "/netinfra/router"
         }
     }
     yang_schema = r"""module netinfra {
@@ -2429,12 +2493,7 @@ def _netinfra_router_fixture() -> (yschema.DRoot, dict[str, ?value]):
 }
     """
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    return top_schema, json_data
-
-
-def _test_json_to_gdata_netinfra_router():
-    top_schema, json_data = _netinfra_router_fixture()
-    gd, _ = json_to_gdata(json_data, top_schema, std.random.Xoshiro256(123))
+    gd, _ = json_to_gdata(json_data, top_schema)
     services = gd.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
         for s in services.elements.values():
@@ -2446,18 +2505,20 @@ def _test_json_to_gdata_netinfra_router_identityref():
     json_data = {
         "serviceCharacteristic": [
             {
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
             },
             {
+                "id": "platform-type",
                 "name": "platform-type",
                 "valueType": "string",
                 "value": "netinfra:router-platform"
             }
         ],
         "serviceSpecification": {
-            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"
+            "id": "/netinfra/router"
         }
     }
     yang_schema = r"""module netinfra {
@@ -2490,9 +2551,9 @@ def _test_json_to_gdata_netinfra_router_identityref():
 }
     """
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    gd, aggregate_tmf_id = json_to_gdata(json_data, top_schema, std.random.Xoshiro256(123))
+    gd, aggregate_tmf_id = json_to_gdata(json_data, top_schema)
 
-    testing.assertEqual(tmf_ids.canonical(aggregate_tmf_id), aggregate_tmf_id)
+    testing.assertEqual(aggregate_tmf_id, "/netinfra/router[name='ams-core-1']")
 
     netinfra = gd.children.get(ygdata.Id("http://example.com/netinfra", "netinfra"))
     if isinstance(netinfra, ygdata.Container):
@@ -2514,42 +2575,118 @@ def _test_json_to_gdata_netinfra_router_identityref():
     testing.error("Expected identityref leaf in router service config")
 
 def _test_get_json_netinfra_router():
-    top_schema, json_data = _netinfra_router_fixture()
-    layer_config, service_id = _created(json_data, top_schema)
+    yang_schema = r"""module netinfra {
+    yang-version "1.1";
+    namespace "http://example.com/netinfra";
+    prefix "ni";
+    import ietf-yang-tmf-map {
+        prefix tmf;
+    }
+
+    container netinfra {
+        list router {
+            key "name";
+            tmf:cfs-service "Router";
+            leaf name {
+                type string;
+            }
+        }
+    }
+}
+    """
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    layer_config = ygdata.Container({
+        ygdata.Id("http://example.com/netinfra", "netinfra"): ygdata.Container({
+            ygdata.Id("http://example.com/netinfra", "router"): ygdata.List(
+                [ygdata.Id("http://example.com/netinfra", "name")],
+                ns='http://example.com/netinfra', module='netinfra', elements=[
+                    ygdata.Container({
+                        ygdata.Id("http://example.com/netinfra", "name"): ygdata.Leaf('ams-core-1')
+                    }),
+                    ygdata.Container({
+                        ygdata.Id("http://example.com/netinfra", "name"): ygdata.Leaf('fra-core-1')
+                    })
+                ])
+        }, ns='http://example.com/netinfra', module='netinfra'),
+        _q("tmf-store"): ygdata.Container({
+            _q("tmf640"): ygdata.Container({
+                _q("service"): ygdata.List(
+                    [_q("id")], elements=[
+                        ygdata.Container({
+                            _q("id"): ygdata.Leaf("/netinfra/router[name='ams-core-1']"),
+                            _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service/netinfra/router[name='ams-core-1']"),
+                            _q("hasStarted"): ygdata.Leaf(True),
+                            _q("isBundle"): ygdata.Leaf(False),
+                            _q("isServiceEnabled"): ygdata.Leaf(True),
+                            _q("isStateful"): ygdata.Leaf(False),
+                            _q("name"): ygdata.Leaf('ams-core-1'),
+                            _q("serviceDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
+                            _q("startDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
+                            _q("startMode"): ygdata.Leaf('1'),
+                            _q("state"): ygdata.Leaf('active'),
+                            _q("type"): ygdata.Leaf('Service'),
+                            _q("feature"): ygdata.List([_q("id")]),
+                            _q("note"): ygdata.List([_q("id")]),
+                            _q("place"): ygdata.List([_q("id")]),
+                            _q("relatedEntity"): ygdata.List([_q("id")]),
+                            _q("relatedParty"): ygdata.List([_q("id")]),
+                            _q("serviceCharacteristic"): ygdata.List(
+                                [_q("name")], elements=[
+                                    ygdata.Container({
+                                        _q("id"): ygdata.Leaf('name'),
+                                        _q("name"): ygdata.Leaf('name'),
+                                        _q("type"): ygdata.Leaf('Characteristic'),
+                                        _q("characteristicRelationship"): ygdata.List([_q("id")])
+                                    })
+                                ]),
+                            _q("serviceOrderItem"): ygdata.List([_q("id")]),
+                            _q("serviceRelationship"): ygdata.List([_q("id")]),
+                            _q("serviceSpecification"): ygdata.Container({
+                                _q("id"): ygdata.Leaf('/netinfra/router'),
+                                _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
+                                _q("referredType"): ygdata.Leaf('ServiceSpecification')
+                            }),
+                            _q("supportingResource"): ygdata.List([_q("id")]),
+                            _q("supportingService"): ygdata.List([_q("id")])
+                        })
+                    ])
+            }, ns=_NS_TMF, module='stratoweave-tmf')
+        })
+    })
     data = get_service_list_json(layer_config, top_schema)
-    for entry in data:
-        fetched = get_service_json(layer_config, top_schema, get_str(entry, "id"))
-        testing.assertEqual(std.json.encode(fetched!), std.json.encode(entry))
     return std.json.encode_list(data, pretty=True)
 
 def _test_json_to_gdata_edge_device_access_interface():
     json_data = {
         "serviceCharacteristic": [
             {
+                "id": "interface-name",
                 "name": "interface-name",
                 "valueType": "string",
                 "value": "GigabitEthernet0/1"
             },
             {
+                "id": "speed",
                 "name": "speed",
                 "valueType": "integer",
                 "value": 1000
             }
         ],
         "serviceSpecification": {
-            "id": "75ae41a3-2f81-31d7-a54f-d52c6ad7e7d8"
+            "id": "/edge-device/access-interface"
         },
         "supportingService": [
             {
                 "serviceCharacteristic": [
                     {
+                        "id": "device-name",
                         "name": "device-name",
                         "valueType": "string",
                         "value": "AM-CORE-1"
                     }
                 ],
                 "serviceSpecification": {
-                    "id": "997dc1c1-73c1-39da-9400-cf9798e4c3db"
+                    "id": "/edge-device"
                 }
             }
         ]
@@ -2583,7 +2720,7 @@ def _test_json_to_gdata_edge_device_access_interface():
     }
 }"""
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    gd, _ = json_to_gdata(json_data, top_schema, std.random.Xoshiro256(123))
+    gd, _ = json_to_gdata(json_data, top_schema)
     services = gd.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
         for s in services.elements.values():
@@ -2591,46 +2728,50 @@ def _test_json_to_gdata_edge_device_access_interface():
             s.children.pop(_q("startDate"))
     return gd.prsrc()
 
-def _edge_device_access_interface_vlan_fixture() -> (yschema.DRoot, dict[str, ?value]):
+def _test_json_to_gdata_edge_device_access_interface_vlan():
     json_data = {
         "serviceCharacteristic": [
             {
+                "id": "vlan-id",
                 "name": "vlan-id",
                 "valueType": "integer",
                 "value": 100
             }
         ],
         "serviceSpecification": {
-            "id": "20b8f4f2-1d49-37ae-8854-cdadf34999a1"
+            "id": "/edge-device/access-interface/vlan"
         },
         "supportingService": [
             {
                 "serviceCharacteristic": [
                     {
+                        "id": "interface-name",
                         "name": "interface-name",
                         "valueType": "string",
                         "value": "GigabitEthernet0/1"
                     },
                     {
+                        "id": "speed",
                         "name": "speed",
                         "valueType": "integer",
                         "value": 1000
                     }
                 ],
                 "serviceSpecification": {
-                    "id": "75ae41a3-2f81-31d7-a54f-d52c6ad7e7d8"
+                    "id": "/edge-device/access-interface"
                 },
                 "supportingService": [
                     {
                         "serviceCharacteristic": [
                             {
+                                "id": "device-name",
                                 "name": "device-name",
                                 "valueType": "string",
                                 "value": "AM-CORE-1"
                             }
                         ],
                         "serviceSpecification": {
-                            "id": "997dc1c1-73c1-39da-9400-cf9798e4c3db"
+                            "id": "/edge-device"
                         }
                     }
                 ]
@@ -2674,12 +2815,7 @@ def _edge_device_access_interface_vlan_fixture() -> (yschema.DRoot, dict[str, ?v
     }
 }"""
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    return top_schema, json_data
-
-
-def _test_json_to_gdata_edge_device_access_interface_vlan():
-    top_schema, json_data = _edge_device_access_interface_vlan_fixture()
-    gd, _ = json_to_gdata(json_data, top_schema, std.random.Xoshiro256(123))
+    gd, _ = json_to_gdata(json_data, top_schema)
     services = gd.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
         for s in services.elements.values():
@@ -2688,30 +2824,200 @@ def _test_json_to_gdata_edge_device_access_interface_vlan():
     return gd.prsrc()
 
 def _test_get_json_edge_device_access_interface_vlan():
-    top_schema, json_data = _edge_device_access_interface_vlan_fixture()
-    layer_config, service_id = _created(json_data, top_schema)
+    yang_schema = r"""module edge {
+  namespace "http://example.com/edge";
+  prefix edge;
+  import ietf-yang-tmf-map {
+    prefix tmf;
+  }
+
+    list edge-device {
+        key "device-name";
+        tmf:cfs-service "Edge Device";
+        leaf device-name {
+            type string;
+            description "Name of the edge device";
+        }
+        list access-interface {
+            key "interface-name";
+            tmf:cfs-service "Access Interface";
+            leaf interface-name {
+                type string;
+                description "Name of the access interface";
+            }
+            leaf speed {
+                type int32;
+                description "Speed of the interface in Mbps";
+            }
+            list vlan {
+                key "vlan-id";
+                tmf:cfs-service "VLAN";
+                leaf vlan-id {
+                    type uint16;
+                    description "VLAN Identifier";
+                }
+            }
+        }
+    }
+}"""
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    layer_config = ygdata.Container({
+        ygdata.Id("http://example.com/edge", "edge-device"): ygdata.List(
+            [ygdata.Id("http://example.com/edge", "device-name")],
+            ns='http://example.com/edge', module='edge', elements=[
+                ygdata.Container({
+                    ygdata.Id("http://example.com/edge", "device-name"): ygdata.Leaf('AM-CORE-1'),
+                    ygdata.Id("http://example.com/edge", "access-interface"): ygdata.List(
+                        [ygdata.Id("http://example.com/edge", "interface-name")],
+                        ns='http://example.com/edge', module='edge', elements=[
+                            ygdata.Container({
+                                ygdata.Id("http://example.com/edge", "interface-name"): ygdata.Leaf('GigabitEthernet0/1'),
+                                ygdata.Id("http://example.com/edge", "speed"): ygdata.Leaf(1000),
+                                ygdata.Id("http://example.com/edge", "vlan"): ygdata.List(
+                                    [ygdata.Id("http://example.com/edge", "vlan-id")],
+                                    ns='http://example.com/edge', module='edge', elements=[
+                                        ygdata.Container({
+                                            ygdata.Id("http://example.com/edge", "vlan-id"): ygdata.Leaf(100)
+                                        })
+                                    ])
+                            })
+                        ])
+                })
+            ]),
+        _q("tmf-store"): ygdata.Container({
+            _q("tmf640"): ygdata.Container({
+                _q("service"): ygdata.List(
+                    [_q("id")], elements=[
+                        ygdata.Container({
+                            _q("id"): ygdata.Leaf("/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']/vlan[vlan-id='100']"),
+                            _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']/vlan[vlan-id='100']"),
+                            _q("hasStarted"): ygdata.Leaf(True),
+                            _q("isBundle"): ygdata.Leaf(False),
+                            _q("isServiceEnabled"): ygdata.Leaf(True),
+                            _q("isStateful"): ygdata.Leaf(False),
+                            _q("name"): ygdata.Leaf('100'),
+                            _q("serviceDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
+                            _q("startDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
+                            _q("startMode"): ygdata.Leaf('1'),
+                            _q("state"): ygdata.Leaf('active'),
+                            _q("type"): ygdata.Leaf('Service'),
+                            _q("feature"): ygdata.List([_q("id")]),
+                            _q("note"): ygdata.List([_q("id")]),
+                            _q("place"): ygdata.List([_q("id")]),
+                            _q("relatedEntity"): ygdata.List([_q("id")]),
+                            _q("relatedParty"): ygdata.List([_q("id")]),
+                            _q("serviceCharacteristic"): ygdata.List(
+                                [_q("name")], elements=[
+                                    ygdata.Container({
+                                        _q("id"): ygdata.Leaf('vlan-id'),
+                                        _q("name"): ygdata.Leaf('vlan-id'),
+                                        _q("type"): ygdata.Leaf('Characteristic'),
+                                        _q("characteristicRelationship"): ygdata.List([_q("id")])
+                                    })
+                                ]),
+                            _q("serviceOrderItem"): ygdata.List([_q("id")]),
+                            _q("serviceRelationship"): ygdata.List([_q("id")]),
+                            _q("serviceSpecification"): ygdata.Container({
+                                _q("id"): ygdata.Leaf('/edge-device/access-interface/vlan'),
+                                _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
+                                _q("referredType"): ygdata.Leaf('ServiceSpecification')
+                            }),
+                            _q("supportingResource"): ygdata.List([_q("id")]),
+                            _q("supportingService"): ygdata.List(
+                                [_q("id")], elements=[
+                                    ygdata.Container({
+                                        _q("id"): ygdata.Leaf("/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']"),
+                                        _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']"),
+                                        _q("name"): ygdata.Leaf('GigabitEthernet0/1'),
+                                        _q("type"): ygdata.Leaf('ServiceRefOrValue'),
+                                        _q("serviceSpecification"): ygdata.Container({
+                                            _q("id"): ygdata.Leaf('/edge-device/access-interface'),
+                                            _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
+                                            _q("referredType"): ygdata.Leaf('ServiceSpecification')
+                                        }),
+                                        _q("feature"): ygdata.List([_q("id")]),
+                                        _q("note"): ygdata.List([_q("id")]),
+                                        _q("place"): ygdata.List([_q("id")]),
+                                        _q("relatedEntity"): ygdata.List([_q("id")]),
+                                        _q("relatedParty"): ygdata.List([_q("id")]),
+                                        _q("serviceCharacteristic"): ygdata.List(
+                                            [_q("name")], elements=[
+                                                ygdata.Container({
+                                                    _q("id"): ygdata.Leaf('interface-name'),
+                                                    _q("name"): ygdata.Leaf('interface-name'),
+                                                    _q("type"): ygdata.Leaf('Characteristic'),
+                                                    _q("characteristicRelationship"): ygdata.List([_q("id")])
+                                                }),
+                                                ygdata.Container({
+                                                    _q("id"): ygdata.Leaf('speed'),
+                                                    _q("name"): ygdata.Leaf('speed'),
+                                                    _q("type"): ygdata.Leaf('Characteristic'),
+                                                    _q("characteristicRelationship"): ygdata.List([_q("id")])
+                                                })
+                                            ]),
+                                        _q("serviceOrderItem"): ygdata.List([_q("itemId")]),
+                                        _q("serviceRelationship"): ygdata.List([_q("id")]),
+                                        _q("supportingResource"): ygdata.List([_q("id")]),
+                                        _q("supportingService"): ygdata.List(
+                                            [_q("id")], elements=[
+                                                ygdata.Container({
+                                                    _q("id"): ygdata.Leaf("/edge-device[device-name='AM-CORE-1']"),
+                                                    _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service/edge-device[device-name='AM-CORE-1']"),
+                                                    _q("name"): ygdata.Leaf('AM-CORE-1'),
+                                                    _q("type"): ygdata.Leaf('ServiceRefOrValue'),
+                                                    _q("serviceSpecification"): ygdata.Container({
+                                                        _q("id"): ygdata.Leaf('/edge-device'),
+                                                        _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
+                                                        _q("referredType"): ygdata.Leaf('ServiceSpecification')
+                                                    }),
+                                                    _q("feature"): ygdata.List([_q("id")]),
+                                                    _q("note"): ygdata.List([_q("id")]),
+                                                    _q("place"): ygdata.List([_q("id")]),
+                                                    _q("relatedEntity"): ygdata.List([_q("id")]),
+                                                    _q("relatedParty"): ygdata.List([_q("id")]),
+                                                    _q("serviceCharacteristic"): ygdata.List(
+                                                        [_q("name")], elements=[
+                                                            ygdata.Container({
+                                                                _q("id"): ygdata.Leaf('device-name'),
+                                                                _q("name"): ygdata.Leaf('device-name'),
+                                                                _q("type"): ygdata.Leaf('Characteristic'),
+                                                                _q("characteristicRelationship"): ygdata.List([_q("id")])
+                                                            })
+                                                        ]),
+                                                    _q("serviceOrderItem"): ygdata.List([_q("itemId")]),
+                                                    _q("serviceRelationship"): ygdata.List([_q("id")]),
+                                                    _q("supportingResource"): ygdata.List([_q("id")]),
+                                                    _q("supportingService"): ygdata.List([_q("id")])
+                                                })
+                                            ])
+                                    })
+                                ])
+                        })
+                    ])
+            }, ns=_NS_TMF, module='stratoweave-tmf')
+        })
+    })
     data = get_service_list_json(layer_config, top_schema)
-    for entry in data:
-        fetched = get_service_json(layer_config, top_schema, get_str(entry, "id"))
-        testing.assertEqual(std.json.encode(fetched!), std.json.encode(entry))
     return std.json.encode_list(data, pretty=True)
 
-def _compound_router_key_fixture() -> (yschema.DRoot, dict[str, ?value]):
+def _test_json_to_gdata_compound_router_key():
     json_data = {
         "serviceCharacteristic": [
             {
+                "id": "region",
                 "name": "region",
                 "valueType": "string",
                 "value": "eu-west"
             },
             {
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
             }
         ],
         "serviceSpecification": {
-            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"
+            "id": "/netinfra/router"
         }
     }
     yang_schema = r"""module netinfra {
@@ -2737,12 +3043,7 @@ def _compound_router_key_fixture() -> (yschema.DRoot, dict[str, ?value]):
 }
     """
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    return top_schema, json_data
-
-
-def _test_json_to_gdata_compound_router_key():
-    top_schema, json_data = _compound_router_key_fixture()
-    gd, _ = json_to_gdata(json_data, top_schema, std.random.Xoshiro256(123))
+    gd, _ = json_to_gdata(json_data, top_schema)
     services = gd.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
         for s in services.elements.values():
@@ -2750,10 +3051,42 @@ def _test_json_to_gdata_compound_router_key():
             s.children.pop(_q("startDate"))
     return gd.prsrc()
 
-def _netinfra_router_nested_features_fixture() -> (yschema.DRoot, dict[str, ?value]):
+def _test_feature_relationships_from_paths():
+    parent_id = "interfaces/interface[name='xe/0/0']"
+    child_id = "{parent_id}/ipv4"
+    child = Feature.from_json({
+        "id": child_id,
+        "featureRelationship": [{"id": parent_id, "relationshipType": "parent"}]
+    })
+    parent = Feature.from_json({
+        "id": parent_id,
+        "featureRelationship": [
+            {"id": "other", "relationshipType": "requires"},
+            {"id": "stale", "relationshipType": "composedOf"}
+        ]
+    })
+    sibling = Feature.from_json({"id": "{parent_id}/ipv6"})
+    other = Feature.from_json({"id": "interfaces/interface[name='xe/0/1']"})
+    root = Feature.from_json({"id": "interfaces"})
+    # Children can precede their parents, and slashes in list keys are data.
+    features = [child, parent, sibling, other, root]
+    _derive_feature_relationships(features)
+    testing.assertEqual([r.id for r in root.featureRelationship], [parent_id, other.id])
+    testing.assertEqual([r.id for r in parent.featureRelationship], ["other", child_id, sibling.id])
+    testing.assertEqual(parent.featureRelationship[0].relationshipType, "requires")
+    testing.assertEqual(parent.featureRelationship[1].relationshipType, "composedOf")
+    testing.assertEqual(parent.featureRelationship[1].name, child_id)
+    testing.assertEqual(len(child.featureRelationship), 0)
+    testing.assertEqual(len(other.featureRelationship), 0)
+    first = std.json.encode_list([f.to_json() for f in features])
+    _derive_feature_relationships(features)
+    testing.assertEqual(std.json.encode_list([f.to_json() for f in features]), first)
+
+def _test_json_to_gdata_netinfra_router_nested_features():
     json_data = {
         "serviceCharacteristic": [
             {
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
@@ -2761,34 +3094,33 @@ def _netinfra_router_nested_features_fixture() -> (yschema.DRoot, dict[str, ?val
         ],
         "feature": [
             {
+                "id": "routing-options",
                 "isBundle": True,
                 "isEnabled": True,
                 "name": "routing-options",
                 "featureCharacteristic": [
                     {
+                        "id": "admin-distance",
                         "name": "admin-distance",
                         "valueType": "integer",
                         "value": 110
                     }
-                ],
-                "featureRelationship": [
-                    {
-                        "name": "neighbor-group",
-                        "relationshipType": "composedOf"
-                    }
                 ]
             },
             {
+                "id": "routing-options/neighbor-group[group-name='external']",
                 "isBundle": True,
                 "isEnabled": True,
                 "name": "neighbor-group",
                 "featureCharacteristic": [
                     {
+                        "id": "group-name",
                         "name": "group-name",
                         "valueType": "string",
                         "value": "external"
                     },
                     {
+                        "id": "remote-as",
                         "name": "remote-as",
                         "valueType": "integer",
                         "value": 65001
@@ -2797,7 +3129,7 @@ def _netinfra_router_nested_features_fixture() -> (yschema.DRoot, dict[str, ?val
             }
         ],
         "serviceSpecification": {
-            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"
+            "id": "/netinfra/router"
         }
     }
     yang_schema = r"""module netinfra {
@@ -2834,12 +3166,7 @@ def _netinfra_router_nested_features_fixture() -> (yschema.DRoot, dict[str, ?val
 }
     """
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    return top_schema, json_data
-
-
-def _test_json_to_gdata_netinfra_router_nested_features():
-    top_schema, json_data = _netinfra_router_nested_features_fixture()
-    gd, _ = json_to_gdata(json_data, top_schema, std.random.Xoshiro256(123))
+    gd, _ = json_to_gdata(json_data, top_schema)
     services = gd.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
         for s in services.elements.values():
@@ -2848,8 +3175,92 @@ def _test_json_to_gdata_netinfra_router_nested_features():
     return gd.prsrc()
 
 def _test_get_json_netinfra_router_nested_features():
-    top_schema, json_data = _netinfra_router_nested_features_fixture()
-    layer_config, service_id = _created(json_data, top_schema)
+    json_data = {
+        "serviceDate": "2026-01-01T00:00:00Z",
+        "startDate": "2026-01-01T00:00:00Z",
+        "serviceCharacteristic": [
+            {
+                "id": "name",
+                "name": "name",
+                "valueType": "string",
+                "value": "ams-core-1"
+            }
+        ],
+        "feature": [
+            {
+                "id": "routing-options",
+                "isBundle": True,
+                "isEnabled": True,
+                "name": "routing-options",
+                "featureCharacteristic": [
+                    {
+                        "id": "admin-distance",
+                        "name": "admin-distance",
+                        "valueType": "integer",
+                        "value": 110
+                    }
+                ]
+            },
+            {
+                "id": "routing-options/neighbor-group[group-name='external']",
+                "isBundle": True,
+                "isEnabled": True,
+                "name": "neighbor-group",
+                "featureCharacteristic": [
+                    {
+                        "id": "group-name",
+                        "name": "group-name",
+                        "valueType": "string",
+                        "value": "external"
+                    },
+                    {
+                        "id": "remote-as",
+                        "name": "remote-as",
+                        "valueType": "integer",
+                        "value": 65001
+                    }
+                ]
+            }
+        ],
+        "serviceSpecification": {
+            "id": "/netinfra/router"
+        }
+    }
+    yang_schema = r"""module netinfra {
+    yang-version "1.1";
+    namespace "http://example.com/netinfra";
+    prefix "ni";
+    import ietf-yang-tmf-map {
+        prefix tmf;
+    }
+
+    container netinfra {
+        list router {
+            key "name";
+            tmf:cfs-service "Router";
+            leaf name {
+                type string;
+            }
+            container routing-options {
+                leaf admin-distance {
+                    type int32;
+                }
+                list neighbor-group {
+                    key "group-name";
+                    leaf group-name {
+                        type string;
+                    }
+                    leaf remote-as {
+                        type int32;
+                    }
+                }
+            }
+        }
+    }
+}
+    """
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    layer_config, service_id = json_to_gdata(json_data, top_schema)
     stored_before = layer_config.prsrc()
     data = get_service_json(layer_config, top_schema, service_id)
     testing.assertEqual(layer_config.prsrc(), stored_before)
@@ -2864,6 +3275,7 @@ def _test_get_json_netinfra_router_feature_identityref():
         "startDate": "2026-01-01T00:00:00Z",
         "serviceCharacteristic": [
             {
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
@@ -2871,11 +3283,13 @@ def _test_get_json_netinfra_router_feature_identityref():
         ],
         "feature": [
             {
+                "id": "routing-options",
                 "isBundle": True,
                 "isEnabled": True,
                 "name": "routing-options",
                 "featureCharacteristic": [
                     {
+                        "id": "platform-type",
                         "name": "platform-type",
                         "valueType": "string",
                         "value": "netinfra:router-platform"
@@ -2885,7 +3299,7 @@ def _test_get_json_netinfra_router_feature_identityref():
             }
         ],
         "serviceSpecification": {
-            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"
+            "id": "/netinfra/router"
         }
     }
     yang_schema = r"""module netinfra {
@@ -2920,7 +3334,7 @@ def _test_get_json_netinfra_router_feature_identityref():
 }
     """
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    layer_config, service_id = _created(json_data, top_schema)
+    layer_config, service_id = json_to_gdata(json_data, top_schema)
     data = get_service_json(layer_config, top_schema, service_id)
     if data is not None:
         return std.json.encode(data, pretty=True)
@@ -2932,6 +3346,7 @@ def _test_get_json_netinfra_router_list_feature_identityref_key():
         "startDate": "2026-01-01T00:00:00Z",
         "serviceCharacteristic": [
             {
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
@@ -2939,16 +3354,19 @@ def _test_get_json_netinfra_router_list_feature_identityref_key():
         ],
         "feature": [
             {
+                "id": "interface[type='netinfra:uplink']",
                 "isBundle": True,
                 "isEnabled": True,
                 "name": "interface",
                 "featureCharacteristic": [
                     {
+                        "id": "type",
                         "name": "type",
                         "valueType": "string",
                         "value": "netinfra:uplink"
                     },
                     {
+                        "id": "admin-state",
                         "name": "admin-state",
                         "valueType": "string",
                         "value": "up"
@@ -2958,7 +3376,7 @@ def _test_get_json_netinfra_router_list_feature_identityref_key():
             }
         ],
         "serviceSpecification": {
-            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"
+            "id": "/netinfra/router"
         }
     }
     yang_schema = r"""module netinfra {
@@ -2997,7 +3415,7 @@ def _test_get_json_netinfra_router_list_feature_identityref_key():
 }
     """
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    layer_config, service_id = _created(json_data, top_schema)
+    layer_config, service_id = json_to_gdata(json_data, top_schema)
     data = get_service_json(layer_config, top_schema, service_id)
     if data is not None:
         return std.json.encode(data, pretty=True)
@@ -3009,6 +3427,7 @@ def _test_get_json_netinfra_router_list_feature_unqualified_identityref_key():
         "startDate": "2026-01-01T00:00:00Z",
         "serviceCharacteristic": [
             {
+                "id": "name",
                 "name": "name",
                 "valueType": "string",
                 "value": "ams-core-1"
@@ -3016,57 +3435,49 @@ def _test_get_json_netinfra_router_list_feature_unqualified_identityref_key():
         ],
         "feature": [
             {
+                "id": "routing-protocols",
                 "isBundle": True,
                 "isEnabled": True,
                 "name": "routing-protocols",
-                "featureCharacteristic": [],
-                "featureRelationship": [
-                    {
-                        "name": "routing-protocol",
-                        "relationshipType": "composedOf"
-                    }
-                ]
+                "featureCharacteristic": []
             },
             {
+                "id": "routing-protocols/routing-protocol[type='bgp']",
                 "isBundle": True,
                 "isEnabled": True,
                 "name": "routing-protocol",
                 "featureCharacteristic": [
                     {
+                        "id": "type",
                         "name": "type",
                         "valueType": "string",
                         "value": "bgp"
                     }
-                ],
-                "featureRelationship": [
-                    {
-                        "name": "bgp",
-                        "relationshipType": "composedOf"
-                    }
                 ]
             },
             {
+                "id": "routing-protocols/routing-protocol[type='bgp']/bgp",
                 "isBundle": True,
                 "isEnabled": True,
                 "name": "bgp",
                 "featureCharacteristic": [
                     {
+                        "id": "autonomous-system",
                         "name": "autonomous-system",
                         "valueType": "integer",
                         "value": 65001
                     },
                     {
+                        "id": "address-family",
                         "name": "address-family",
                         "valueType": "stringArray",
-                        "value": [
-                            "ipv4"
-                        ]
+                        "value": ["ipv4"]
                     }
                 ]
             }
         ],
         "serviceSpecification": {
-            "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"
+            "id": "/netinfra/router"
         }
     }
     yang_schema = r"""module netinfra {
@@ -3112,22 +3523,109 @@ def _test_get_json_netinfra_router_list_feature_unqualified_identityref_key():
 }
     """
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    layer_config, service_id = _created(json_data, top_schema)
+    layer_config, service_id = json_to_gdata(json_data, top_schema)
     data = get_service_json(layer_config, top_schema, service_id)
     if data is not None:
         return std.json.encode(data, pretty=True)
     return ""
 
 def _test_get_json_compound_router_key():
-    top_schema, json_data = _compound_router_key_fixture()
-    layer_config, service_id = _created(json_data, top_schema)
+    yang_schema = r"""module netinfra {
+    yang-version "1.1";
+    namespace "http://example.com/netinfra";
+    prefix "ni";
+    import ietf-yang-tmf-map {
+        prefix tmf;
+    }
+
+    container netinfra {
+        list router {
+            key "region name";
+            tmf:cfs-service "Router";
+            leaf region {
+                type string;
+            }
+            leaf name {
+                type string;
+            }
+        }
+    }
+}
+    """
+    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    service_id = "/netinfra/router[region='eu-west'][name='ams-core-1']"
+    layer_config = ygdata.Container({
+        ygdata.Id("http://example.com/netinfra", "netinfra"): ygdata.Container({
+            ygdata.Id("http://example.com/netinfra", "router"): ygdata.List(
+                [
+                    ygdata.Id("http://example.com/netinfra", "region"),
+                    ygdata.Id("http://example.com/netinfra", "name")
+                ],
+                ns='http://example.com/netinfra', module='netinfra', elements=[
+                    ygdata.Container({
+                        ygdata.Id("http://example.com/netinfra", "region"): ygdata.Leaf('eu-west'),
+                        ygdata.Id("http://example.com/netinfra", "name"): ygdata.Leaf('ams-core-1')
+                    })
+                ])
+        }, ns='http://example.com/netinfra', module='netinfra'),
+        _q("tmf-store"): ygdata.Container({
+            _q("tmf640"): ygdata.Container({
+                _q("service"): ygdata.List(
+                    [_q("id")], elements=[
+                        ygdata.Container({
+                            _q("id"): ygdata.Leaf(service_id),
+                            _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service{service_id}"),
+                            _q("hasStarted"): ygdata.Leaf(True),
+                            _q("isBundle"): ygdata.Leaf(False),
+                            _q("isServiceEnabled"): ygdata.Leaf(True),
+                            _q("isStateful"): ygdata.Leaf(False),
+                            _q("name"): ygdata.Leaf('eu-west'),
+                            _q("serviceDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
+                            _q("startDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
+                            _q("startMode"): ygdata.Leaf('1'),
+                            _q("state"): ygdata.Leaf('active'),
+                            _q("type"): ygdata.Leaf('Service'),
+                            _q("feature"): ygdata.List([_q("id")]),
+                            _q("note"): ygdata.List([_q("id")]),
+                            _q("place"): ygdata.List([_q("id")]),
+                            _q("relatedEntity"): ygdata.List([_q("id")]),
+                            _q("relatedParty"): ygdata.List([_q("id")]),
+                            _q("serviceCharacteristic"): ygdata.List(
+                                [_q("name")], elements=[
+                                    ygdata.Container({
+                                        _q("id"): ygdata.Leaf('region'),
+                                        _q("name"): ygdata.Leaf('region'),
+                                        _q("type"): ygdata.Leaf('Characteristic'),
+                                        _q("characteristicRelationship"): ygdata.List([_q("id")])
+                                    }),
+                                    ygdata.Container({
+                                        _q("id"): ygdata.Leaf('name'),
+                                        _q("name"): ygdata.Leaf('name'),
+                                        _q("type"): ygdata.Leaf('Characteristic'),
+                                        _q("characteristicRelationship"): ygdata.List([_q("id")])
+                                    })
+                                ]),
+                            _q("serviceOrderItem"): ygdata.List([_q("id")]),
+                            _q("serviceRelationship"): ygdata.List([_q("id")]),
+                            _q("serviceSpecification"): ygdata.Container({
+                                _q("id"): ygdata.Leaf('/netinfra/router'),
+                                _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
+                                _q("referredType"): ygdata.Leaf('ServiceSpecification')
+                            }),
+                            _q("supportingResource"): ygdata.List([_q("id")]),
+                            _q("supportingService"): ygdata.List([_q("id")])
+                        })
+                    ])
+            }, ns=_NS_TMF, module='stratoweave-tmf')
+        })
+    })
     data = get_service_json(layer_config, top_schema, service_id)
     if data is not None:
         return std.json.encode(data, pretty=True)
     return ""
 
 def _test_get_json_service_id_outside_service_specification():
-    """A corrupted internal location can lead to a list entry that is not of a
+    """The stored id of a service can lead to a list entry that is not of a
     service specification, here next to the router list or at the top
     level. Reading the service is then an error."""
     yang_schema = r"""module netinfra {
@@ -3170,11 +3668,8 @@ def _test_get_json_service_id_outside_service_specification():
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
     ni = "http://example.com/netinfra"
     secret = ygdata.Container({ygdata.Id(ni, "name"): ygdata.Leaf("a"), ygdata.Id(ni, "secret"): ygdata.Leaf("hidden")})
-    service_id = "28aabe6f-11b7-4e8d-92d4-c3ccccc34091"
-    for path in ["netinfra:netinfra/netinfra:credential", "netinfra:account"]:
-        service = Service.from_json({"id": service_id, "serviceCharacteristic": [{"id": "c1d409cc-ba46-47fe-aedf-1011b8ea02dd", "name": "secret"}], "serviceSpecification": {"id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b"}})
-        record = service.to_gdata()
-        record.children[_q("instancePath")] = ygdata.Leaf(std.json.encode_list([path, "a"]))
+    for service_id in ["/netinfra/credential[name='a']", "/account[name='a']"]:
+        service = Service.from_json({"id": service_id, "serviceCharacteristic": [{"id": "secret", "name": "secret"}], "serviceSpecification": {"id": "/netinfra/router"}})
         layer_config = ygdata.Container({
             ygdata.Id(ni, "netinfra"): ygdata.Container({
                 ygdata.Id(ni, "credential"): ygdata.List([ygdata.Id(ni, "name")], elements=[secret])
@@ -3182,7 +3677,7 @@ def _test_get_json_service_id_outside_service_specification():
             ygdata.Id(ni, "account"): ygdata.List([ygdata.Id(ni, "name")], elements=[secret]),
             _q("tmf-store"): ygdata.Container({
                 _q("tmf640"): ygdata.Container({
-                    _q("service"): ygdata.List([_q("id")], elements=[record])
+                    _q("service"): ygdata.List([_q("id")], elements=[service.to_gdata()])
                 }, ns=_NS_TMF, module='stratoweave-tmf')
             })
         })
@@ -3196,190 +3691,3 @@ def _test_get_json_service_id_outside_service_specification():
             testing.error("The service reads {service_id}")
         except ValueError:
             pass
-
-
-def _expect_bad_post(schema: yschema.DRoot, data: dict[str, ?value]):
-    try:
-        json_to_gdata(data, schema, std.random.Xoshiro256(123))
-    except ValueError:
-        return
-    testing.error("Accepted invalid service {std.json.encode(data)}")
-
-
-def _test_validate_service_uuids():
-    schema, data = _netinfra_router_fixture()
-    uuid = "28aabe6f-11b7-4e8d-92d4-c3ccccc34091"
-    data["id"] = uuid
-    _expect_bad_post(schema, data)
-    data.pop("id")
-    key = get_list(data.get("serviceCharacteristic"))[0]
-    key["id"] = "name"
-    _expect_bad_post(schema, data)
-    key["id"] = uuid
-    _expect_bad_post(schema, data)
-    key.pop("id")
-    key["characteristicRelationship"] = [{"name": "missing"}]
-    _expect_bad_post(schema, data)
-    key.pop("characteristicRelationship")
-    data["supportingService"] = [{"id": uuid}]
-    _expect_bad_post(schema, data)
-    data.pop("supportingService")
-    get_obj(data, "serviceSpecification")["id"] = "/netinfra:netinfra/router"
-    _expect_bad_post(schema, data)
-    get_obj(data, "serviceSpecification")["id"] = uuid
-    _expect_bad_post(schema, data)
-
-
-def _test_validate_feature_links():
-    schema, data = _netinfra_router_nested_features_fixture()
-    pair = get_list(data.get("feature"))
-    parent, child = pair[0], pair[1]
-    link = get_list(parent.get("featureRelationship"))[0]
-    uuid = "28aabe6f-11b7-4e8d-92d4-c3ccccc34091"
-    child["id"] = uuid
-    _expect_bad_post(schema, data)
-    child.pop("id")
-    link["id"] = uuid
-    _expect_bad_post(schema, data)
-    link.pop("id")
-    link.pop("name")
-    _expect_bad_post(schema, data)
-    link["name"] = "missing"
-    _expect_bad_post(schema, data)
-    link["name"] = "neighbor-group"
-    parent["featureRelationship"] = [link, link]
-    _expect_bad_post(schema, data)
-    parent["featureRelationship"] = [link]
-    child["featureRelationship"] = [{"name": "routing-options", "relationshipType": "composedOf"}]
-    _expect_bad_post(schema, data)
-    child.pop("featureRelationship")
-    get_list(data.get("serviceCharacteristic"))[0]["characteristicRelationship"] = [{"name": "routing-options"}]
-    _expect_bad_post(schema, data)
-    get_list(data.get("serviceCharacteristic"))[0].pop("characteristicRelationship")
-    child["featureCharacteristic"] = []
-    _expect_bad_post(schema, data)
-
-
-def _test_feature_links_and_repeated_list():
-    schema, data = _netinfra_router_nested_features_fixture()
-    pair = get_list(data.get("feature"))
-    parent, child = pair[0], pair[1]
-    other = std.json.decode(std.json.encode(child))
-    data["feature"] = [child, other, parent]
-    _expect_bad_post(schema, data)  # two entries for the same list key
-    get_list(other.get("featureCharacteristic"))[0]["value"] = "internal/1"
-    link = get_list(parent.get("featureRelationship"))[0]
-    link["relationshipType"] = "dependsOn"
-    _expect_bad_post(schema, data)  # ambiguous single target
-    link["relationshipType"] = "composedOf"
-    data["feature"] = [child, other, parent, parent]
-    _expect_bad_post(schema, data)  # multiple parents
-    data["feature"] = [child, other, parent]
-    key = get_list(data.get("serviceCharacteristic"))[0]
-    key["characteristicRelationship"] = [{"name": "group-name"}]
-    _expect_bad_post(schema, data)  # two characteristics with this name
-    key["characteristicRelationship"] = [{"name": "admin-distance"}]
-    original = std.json.encode(data)
-    layer, id = _created(data, schema)
-    testing.assertEqual(std.json.encode(data), original)
-    result = get_service_json(layer, schema, id.upper())!
-    testing.assertEqual(get_str(result, "id"), id)
-    features = {get_str(f, "id"): f for f in get_list(result.get("feature"))}
-    testing.assertEqual(len(features), 3)
-    for fid, feature in features.items():
-        testing.assertEqual(tmf_ids.canonical(fid)[14], "4")
-        if get_str(feature, "name") == "routing-options":
-            links = get_list(feature.get("featureRelationship"))
-            testing.assertEqual(len(links), 2)
-            testing.assertTrue(get_str(links[0], "id") != get_str(links[1], "id"))
-            for link in links:
-                testing.assertEqual(get_str(link, "name"), "neighbor-group")
-                testing.assertEqual(get_str(features[get_str(link, "id")], "name"), "neighbor-group")
-    root_key = get_list(result.get("serviceCharacteristic"))[0]
-    key_id = get_str(get_list(root_key.get("characteristicRelationship"))[0], "id")
-    testing.assertEqual(tmf_ids.canonical(key_id)[14], "4")
-    keys = {get_str(c, "id"): c for f in features.values() for c in get_list(f.get("featureCharacteristic"))}
-    testing.assertEqual(get_str(keys[key_id], "name"), "admin-distance")
-    testing.assertTrue(get_service_json(layer, schema, "ams-core-1") is None)
-
-
-def _test_link_names_scoped_to_service():
-    schema, data = _edge_device_access_interface_vlan_fixture()
-    key = get_list(data.get("serviceCharacteristic"))[0]
-    # The interface name belongs to an inline supporting service.
-    key["characteristicRelationship"] = [{"name": "interface-name"}]
-    _expect_bad_post(schema, data)
-
-
-def _test_inline_and_reused_supports():
-    schema, data = _edge_device_access_interface_vlan_fixture()
-    layer, first = _created(data, schema)
-    testing.assertEqual(len(get_service_list_json(layer, schema)), 3)
-    vlan = get_service_json(layer, schema, first)!
-    ref = get_list(vlan.get("supportingService"))[0]
-    interface = get_str(ref, "id")
-    testing.assertEqual(get_str(ref, "href"), _service_href(interface))
-    support = get_service_json(layer, schema, interface)!
-    device = get_str(get_list(support.get("supportingService"))[0], "id")
-    testing.assertEqual(get_str(get_service_json(layer, schema, device)!, "name"), "AM-CORE-1")
-
-    data["supportingService"] = [{"id": interface}]
-    data["serviceRelationship"] = [{"relationshipType": "dependsOn", "service": {"id": device}}]
-    get_list(data.get("serviceCharacteristic"))[0]["value"] = 101
-    edit, second = json_to_gdata(data, schema, std.random.Xoshiro256(234), layer)
-    updated = ygdata.patch(layer, edit)!
-    testing.assertEqual(len(get_service_list_json(updated, schema)), 4)
-    other = get_service_json(updated, schema, second)!
-    testing.assertEqual(get_str(get_list(other.get("supportingService"))[0], "id"), interface)
-    relationship = get_list(other.get("serviceRelationship"))[0]
-    testing.assertEqual(get_str(get_obj(relationship, "service"), "id"), device)
-    testing.assertEqual(std.json.encode(get_service_json(updated, schema, first)!), std.json.encode(vlan))
-
-
-def _test_repeat_post_compound_keys():
-    schema, data = _compound_router_key_fixture()
-    keys = get_list(data.get("serviceCharacteristic"))
-    keys[0]["value"] = "west,one"
-    keys[1]["value"] = "xe/0/0"
-    layer, first = _created(data, schema)
-    original = std.json.encode(get_service_json(layer, schema, first)!)
-    data["serviceCharacteristic"] = [keys[1], keys[0]]
-    data["description"] = "ignored on retry"
-    rand = std.random.Xoshiro256(456)
-    edit, again = json_to_gdata(data, schema, rand, layer)
-    testing.assertEqual(again, first)
-    testing.assertEqual(len(edit.children), 0)
-    testing.assertEqual(std.json.encode(get_service_json(layer, schema, first)!), original)
-
-    keys[0]["value"] = "west"
-    edit, second = json_to_gdata(data, schema, rand, layer)
-    testing.assertTrue(second != first)
-    testing.assertEqual(len(get_service_list_json(ygdata.patch(layer, edit)!, schema)), 2)
-
-
-def _test_repeated_inline_services():
-    schema, data = _edge_device_access_interface_vlan_fixture()
-    layer, first = _created(data, schema)
-    rand = std.random.Xoshiro256(456)
-    edit, again = json_to_gdata(data, schema, rand, layer)
-    testing.assertEqual(again, first)
-    testing.assertEqual(len(edit.children), 0)
-    # A new VLAN on the same interface creates only the VLAN.
-    get_list(data.get("serviceCharacteristic"))[0]["value"] = 101
-    edit, second = json_to_gdata(data, schema, rand, layer)
-    updated = ygdata.patch(layer, edit)!
-    testing.assertTrue(second != first)
-    testing.assertEqual(len(get_service_list_json(updated, schema)), 4)
-    a = get_service_json(updated, schema, first)!
-    b = get_service_json(updated, schema, second)!
-    testing.assertEqual(get_str(get_list(a.get("supportingService"))[0], "id"), get_str(get_list(b.get("supportingService"))[0], "id"))
-
-    # A retry cannot commit additional inline services as a side effect.
-    router_schema, router = _netinfra_router_fixture()
-    routers, stored = _created(router, router_schema)
-    extra = std.json.decode(std.json.encode(router))
-    get_list(extra.get("serviceCharacteristic"))[0]["value"] = "ams-core-2"
-    router["supportingService"] = [extra]
-    edit, again = json_to_gdata(router, router_schema, rand, routers)
-    testing.assertEqual(again, stored)
-    testing.assertEqual(len(edit.children), 0)

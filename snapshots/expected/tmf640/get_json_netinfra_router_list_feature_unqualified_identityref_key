@@ -1,6 +1,6 @@
 {
-    "id": "de31e119-8ce9-44b5-bdee-f30f1b76167b",
-    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/de31e119-8ce9-44b5-bdee-f30f1b76167b",
+    "id": "/netinfra/router[name='ams-core-1']",
+    "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fnetinfra%2Frouter%5Bname%3D%27ams-core-1%27%5D",
     "hasStarted": true,
     "isBundle": false,
     "isServiceEnabled": true,
@@ -11,14 +11,14 @@
     "startMode": "1",
     "feature": [
         {
-            "id": "7f8809b7-fe21-45aa-bb6b-8d555cd13c86",
+            "id": "routing-protocols",
             "isBundle": true,
             "isEnabled": true,
             "name": "routing-protocols",
             "featureRelationship": [
                 {
-                    "id": "40fa1d86-f58a-4f0e-a946-9a000510e999",
-                    "name": "routing-protocol",
+                    "id": "routing-protocols/routing-protocol[type='bgp']",
+                    "name": "routing-protocols/routing-protocol[type='bgp']",
                     "relationshipType": "composedOf",
                     "@type": "FeatureRelationship"
                 }
@@ -26,13 +26,13 @@
             "@type": "Feature"
         },
         {
-            "id": "40fa1d86-f58a-4f0e-a946-9a000510e999",
+            "id": "routing-protocols/routing-protocol[type='bgp']",
             "isBundle": true,
             "isEnabled": true,
             "name": "routing-protocol",
             "featureCharacteristic": [
                 {
-                    "id": "78dd4afa-af7f-40c4-9af8-14e3fe7a46ea",
+                    "id": "type",
                     "name": "type",
                     "valueType": "string",
                     "value": "netinfra:bgp",
@@ -41,8 +41,8 @@
             ],
             "featureRelationship": [
                 {
-                    "id": "4a95e2e6-f6c1-41f3-bb34-7fdea48d47a4",
-                    "name": "bgp",
+                    "id": "routing-protocols/routing-protocol[type='bgp']/bgp",
+                    "name": "routing-protocols/routing-protocol[type='bgp']/bgp",
                     "relationshipType": "composedOf",
                     "@type": "FeatureRelationship"
                 }
@@ -50,20 +50,20 @@
             "@type": "Feature"
         },
         {
-            "id": "4a95e2e6-f6c1-41f3-bb34-7fdea48d47a4",
+            "id": "routing-protocols/routing-protocol[type='bgp']/bgp",
             "isBundle": true,
             "isEnabled": true,
             "name": "bgp",
             "featureCharacteristic": [
                 {
-                    "id": "76b48b96-2373-4dc7-810d-58113ca7fc83",
+                    "id": "autonomous-system",
                     "name": "autonomous-system",
                     "valueType": "integer",
                     "value": 65001,
                     "@type": "Characteristic"
                 },
                 {
-                    "id": "6e3518b5-f198-4ef6-843b-9a7eb4cbaf5b",
+                    "id": "address-family",
                     "name": "address-family",
                     "valueType": "stringArray",
                     "value": [
@@ -77,7 +77,7 @@
     ],
     "serviceCharacteristic": [
         {
-            "id": "7a9810f8-3557-46a5-ae66-8de5424691d6",
+            "id": "name",
             "name": "name",
             "valueType": "string",
             "value": "ams-core-1",
@@ -85,8 +85,7 @@
         }
     ],
     "serviceSpecification": {
-        "id": "cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
-        "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/cec6fdb6-cdf9-3c02-a59b-f58fe713808b",
+        "id": "/netinfra/router",
         "@type": "ServiceSpecificationRef",
         "@referredType": "ServiceSpecification"
     },

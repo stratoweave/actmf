@@ -1,11 +1,29 @@
 import testing
-import tmf_ids
 
 import yang.gdata as ygdata
 from yang.identityref import Identityref, PartialIdentityref
 import yang.schema as yschema
 
 _TMF_YANG_MAP_NS = "urn:ietf:params:xml:ns:yang:ietf-yang-tmf-map"
+
+def service_specification_id_from_path(path: list[str]) -> str:
+    if len(path) == 0:
+        raise ValueError("Expected non-empty schema path")
+    return "/" + "/".join(path)
+
+def append_service_specification_id(path: str, segment: str) -> str:
+    if path == "":
+        return "/{segment}"
+    return "{path}/{segment}"
+
+def split_service_specification_id(service_specification_id: str) -> list[str]:
+    if service_specification_id == "":
+        return []
+    if not service_specification_id.startswith("/"):
+        raise ValueError("Invalid service specification id {service_specification_id}")
+    if len(service_specification_id) == 1:
+        return []
+    return service_specification_id[1:].split("/")
 
 def is_tmf_cfs_service(node: yschema.DNode) -> bool:
     if isinstance(node, yschema.DNodeInner):
@@ -14,38 +32,29 @@ def is_tmf_cfs_service(node: yschema.DNode) -> bool:
                 return True
     return False
 
-class ServiceSpec(object):
-    """The schema location is private. Both APIs share the same public UUID."""
-    def __init__(self, nodes: list[yschema.DNodeInner], name: str):
-        self.nodes = nodes
-        self.path = "/".join([qualified(n) for n in nodes])
-        self.id = tmf_ids.catalog_id("serviceSpecification", self.path)
-        self.candidate_id = tmf_ids.catalog_id("serviceCandidate", self.path)
-        self.name = name
-        desc = nodes[-1].description
-        self.description = desc if desc is not None else ""
-
-
-def qualified(node: yschema.DNode) -> str:
-    return "{node.module}:{node.name}"
-
-
-def services_from_schema(top_schema: yschema.DRoot) -> dict[str, ServiceSpec]:
-    result: dict[str, ServiceSpec] = {}
-
-    def walk(node: yschema.DNodeInner, path: list[yschema.DNodeInner]):
-        for child in node.children:
-            if isinstance(child, yschema.DNodeInner):
-                nodes = path + [child]
-                for ext in child.exts:
+def services_from_schema(top_schema: yschema.DRoot) -> dict[str, (name: str, description: str)]:
+    """Extract TMF CFS services from compiled schema by walking the tree and finding tmf:cfs-service extensions."""
+    result: dict[str, (name: str, description: str)] = {}
+    
+    def _walk_schema(node: yschema.DNode, path: list[str]) -> None:
+        if isinstance(node, yschema.DNodeInner):
+            # Check for cfs-service extension
+            if is_tmf_cfs_service(node):
+                for ext in node.exts:
                     if ext.namespace == _TMF_YANG_MAP_NS and ext.name == "cfs-service":
-                        name = ext.arg
-                        if name is not None:
-                            spec = ServiceSpec(nodes, name)
-                            result[spec.id] = spec
-                walk(child, nodes)
-
-    walk(top_schema, [])
+                        ext_arg = ext.arg
+                        if ext_arg is not None and len(path) > 0:
+                            path_key = service_specification_id_from_path(path)
+                            node_desc = node.description
+                            desc = node_desc if node_desc is not None else ""
+                            result[path_key] = (name=ext_arg, description=desc)
+            
+            for child in node.children:
+                if not isinstance(child, yschema.DLeaf):
+                    child_path = path + [child.name]
+                    _walk_schema(child, child_path)
+    
+    _walk_schema(top_schema, [])
     return result
 
 def yang_type_to_tmf_type(yt: str) -> str:

@@ -78,7 +78,7 @@ def _walk(defs: dict[str, ?value], schema: dict[str, ?value], v: ?value,
                 issues.append("{path} missing date-time offset in {v}")
     elif kind == "boolean" and isinstance(v, bool):
         return
-    elif kind in ["integer", "number"] and (isinstance(v, int) or isinstance(v, bigint)):
+    elif kind in ["integer", "number"] and (isinstance(v, int) or isinstance(v, u64) or isinstance(v, bigint)):
         return
     elif kind == "number" and isinstance(v, float):
         return

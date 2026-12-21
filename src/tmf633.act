@@ -3,6 +3,7 @@ import testing
 import std.uri
 
 import cfs
+import test_swagger
 import tmf_yang
 import yang
 import yang.gdata as ygdata
@@ -1399,10 +1400,13 @@ class TargetEntitySchema(object):
         }
 
 def _test_service_catalog_json():
+    return _payload_service_catalog_json()
+
+def _payload_service_catalog_json():
     data = get_service_catalog_list_json()
     return std.json.encode_list(data, pretty=True)
 
-def _test_service_category_json():
+def _netinfra_router_schema() -> yschema.DRoot:
     yang_schema = r"""module netinfra {
   namespace "http://example.com/netinfra";
   prefix netinfra;
@@ -1422,11 +1426,20 @@ def _test_service_category_json():
         }
     }
 }"""
-    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    return yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+
+def _test_service_category_json():
+    return _payload_service_category_json()
+
+def _payload_service_category_json():
+    top_schema = _netinfra_router_schema()
     data = get_service_category_list_json(top_schema)
     return std.json.encode_list(data, pretty=True)
 
 def _test_service_candidate_json():
+    return _payload_service_candidate_json()
+
+def _payload_service_candidate_json():
     yang_schema = r"""module netinfra {
   namespace "http://example.com/netinfra";
   prefix netinfra;
@@ -1451,6 +1464,9 @@ def _test_service_candidate_json():
     return std.json.encode_list(data, pretty=True)
 
 def _test_service_specification_json():
+    return _payload_service_specification_json()
+
+def _payload_service_specification_json():
     netinfra_schema = r"""module netinfra {
   namespace "http://example.com/netinfra";
   prefix netinfra;
@@ -1543,6 +1559,9 @@ def _test_service_specification_json():
     return std.json.encode_list(data, pretty=True)
 
 def _test_service_specification_compound_key_json():
+    return _payload_service_specification_compound_key_json()
+
+def _payload_service_specification_compound_key_json():
     netinfra_schema = r"""module netinfra {
   namespace "http://example.com/netinfra";
   prefix netinfra;
@@ -1577,3 +1596,34 @@ def _test_service_specification_compound_key_json():
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, netinfra_schema])
     data = get_service_specification_list_json(top_schema)
     return std.json.encode_list(data, pretty=True)
+
+
+actor _test_swagger_responses(t: testing.EnvT):
+    def __startup__():
+        try:
+            test_swagger.check_gets(test_swagger.load(t, "633"), [
+                (r"/serviceCatalog", "service_catalog_json", _payload_service_catalog_json()),
+                (r"/serviceCategory", "service_category_json", _payload_service_category_json()),
+                (r"/serviceCandidate", "service_candidate_json", _payload_service_candidate_json()),
+                (r"/serviceSpecification", "service_specification_json", _payload_service_specification_json()),
+                (r"/serviceSpecification", "service_specification_compound_key_json", _payload_service_specification_compound_key_json()),
+            ])
+            t.success()
+        except Exception as e:
+            t.failure(e)
+
+
+actor _test_swagger_catalog_items(t: testing.EnvT):
+    def __startup__():
+        try:
+            root = _netinfra_router_schema()
+            key = "/netinfra/router"
+            test_swagger.check_gets(test_swagger.load(t, "633"), [
+                (r"/serviceCatalog/{id}", "catalog", test_swagger.encode_resource(get_service_catalog_json("default"))),
+                (r"/serviceCategory/{id}", "category", test_swagger.encode_resource(get_service_category_json(root, "default"))),
+                (r"/serviceCandidate/{id}", "candidate", test_swagger.encode_resource(get_service_candidate_json(root, key))),
+                (r"/serviceSpecification/{id}", "specification", test_swagger.encode_resource(get_service_specification_json(root, key)))
+            ])
+            t.success()
+        except Exception as e:
+            t.failure(e)

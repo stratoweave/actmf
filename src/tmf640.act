@@ -12,6 +12,8 @@ from yang.identityref import Identityref, PartialIdentityref
 import yang.schema as yschema
 
 import cfs
+import test_swagger
+import tmf633
 import tmf_yang
 
 _NS_TMF = "http://stratoweave.org/yang/stratoweave-tmf"
@@ -2574,7 +2576,7 @@ def _test_json_to_gdata_netinfra_router_identityref():
 
     testing.error("Expected identityref leaf in router service config")
 
-def _test_get_json_netinfra_router():
+def _netinfra_router_schema() -> yschema.DRoot:
     yang_schema = r"""module netinfra {
     yang-version "1.1";
     namespace "http://example.com/netinfra";
@@ -2594,7 +2596,13 @@ def _test_get_json_netinfra_router():
     }
 }
     """
-    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    return yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+
+def _test_get_json_netinfra_router():
+    return _payload_get_json_netinfra_router()
+
+def _payload_get_json_netinfra_router():
+    top_schema = _netinfra_router_schema()
     layer_config = ygdata.Container({
         ygdata.Id("http://example.com/netinfra", "netinfra"): ygdata.Container({
             ygdata.Id("http://example.com/netinfra", "router"): ygdata.List(
@@ -2824,6 +2832,9 @@ def _test_json_to_gdata_edge_device_access_interface_vlan():
     return gd.prsrc()
 
 def _test_get_json_edge_device_access_interface_vlan():
+    return _payload_get_json_edge_device_access_interface_vlan()
+
+def _payload_get_json_edge_device_access_interface_vlan():
     yang_schema = r"""module edge {
   namespace "http://example.com/edge";
   prefix edge;
@@ -3175,6 +3186,9 @@ def _test_json_to_gdata_netinfra_router_nested_features():
     return gd.prsrc()
 
 def _test_get_json_netinfra_router_nested_features():
+    return _payload_get_json_netinfra_router_nested_features()
+
+def _payload_get_json_netinfra_router_nested_features():
     json_data = {
         "serviceDate": "2026-01-01T00:00:00Z",
         "startDate": "2026-01-01T00:00:00Z",
@@ -3270,6 +3284,9 @@ def _test_get_json_netinfra_router_nested_features():
     return ""
 
 def _test_get_json_netinfra_router_feature_identityref():
+    return _payload_get_json_netinfra_router_feature_identityref()
+
+def _payload_get_json_netinfra_router_feature_identityref():
     json_data = {
         "serviceDate": "2026-01-01T00:00:00Z",
         "startDate": "2026-01-01T00:00:00Z",
@@ -3341,6 +3358,9 @@ def _test_get_json_netinfra_router_feature_identityref():
     return ""
 
 def _test_get_json_netinfra_router_list_feature_identityref_key():
+    return _payload_get_json_netinfra_router_list_feature_identityref_key()
+
+def _payload_get_json_netinfra_router_list_feature_identityref_key():
     json_data = {
         "serviceDate": "2026-01-01T00:00:00Z",
         "startDate": "2026-01-01T00:00:00Z",
@@ -3422,6 +3442,9 @@ def _test_get_json_netinfra_router_list_feature_identityref_key():
     return ""
 
 def _test_get_json_netinfra_router_list_feature_unqualified_identityref_key():
+    return _payload_get_json_netinfra_router_list_feature_unqualified_identityref_key()
+
+def _payload_get_json_netinfra_router_list_feature_unqualified_identityref_key():
     json_data = {
         "serviceDate": "2026-01-01T00:00:00Z",
         "startDate": "2026-01-01T00:00:00Z",
@@ -3530,6 +3553,9 @@ def _test_get_json_netinfra_router_list_feature_unqualified_identityref_key():
     return ""
 
 def _test_get_json_compound_router_key():
+    return _payload_get_json_compound_router_key()
+
+def _payload_get_json_compound_router_key():
     yang_schema = r"""module netinfra {
     yang-version "1.1";
     namespace "http://example.com/netinfra";
@@ -3691,3 +3717,62 @@ def _test_get_json_service_id_outside_service_specification():
             testing.error("The service reads {service_id}")
         except ValueError:
             pass
+
+
+actor _test_swagger_responses(t: testing.EnvT):
+    def __startup__():
+        try:
+            test_swagger.check_gets(test_swagger.load(t, "640"), [
+                (r"/service", "get_json_netinfra_router", _payload_get_json_netinfra_router()),
+                (r"/service", "get_json_edge_device_access_interface_vlan", _payload_get_json_edge_device_access_interface_vlan()),
+                (r"/service/{id}", "get_json_netinfra_router_nested_features", _payload_get_json_netinfra_router_nested_features()),
+                (r"/service/{id}", "get_json_netinfra_router_feature_identityref", _payload_get_json_netinfra_router_feature_identityref()),
+                (r"/service/{id}", "get_json_netinfra_router_list_feature_identityref_key", _payload_get_json_netinfra_router_list_feature_identityref_key()),
+                (r"/service/{id}", "get_json_netinfra_router_list_feature_unqualified_identityref_key", _payload_get_json_netinfra_router_list_feature_unqualified_identityref_key()),
+                (r"/service/{id}", "get_json_compound_router_key", _payload_get_json_compound_router_key()),
+            ])
+            t.success()
+        except Exception as e:
+            t.failure(e)
+
+
+def _swagger_create_request() -> dict[str, ?value]:
+    return std.json.decode(r"""{
+        "serviceSpecification": {"id": "/netinfra/router"},
+        "state": "active",
+        "startDate": "2026-01-01T00:00:00Z",
+        "serviceCharacteristic": [
+            {"id": "name", "name": "name", "value": "ams-core-1", "valueType": "string"}
+        ]
+    }""")
+
+
+actor _test_swagger_create_roundtrip(t: testing.EnvT):
+    def __startup__():
+        try:
+            doc = test_swagger.load(t, "640")
+            body = _swagger_create_request()
+            schema = test_swagger.request_schema(doc, "/service", "post")
+            testing.assertEqual(test_swagger.check(doc, schema, body, "POST /service"), [])
+            root = _netinfra_router_schema()
+            data, sid = json_to_gdata(body, root)
+            item = test_swagger.encode_resource(get_service_json(data, root, sid))
+            one = std.json.decode(item)
+            created = test_swagger.response_schema(doc, "/service", "post", "201")
+            testing.assertEqual(test_swagger.check(doc, created, one, "POST /service 201"), [])
+            testing.assertEqual(get_str(one, "id"), sid)
+            spec = get_obj(one, "serviceSpecification")
+            spec_id = get_str(spec, "id")
+            testing.assertEqual(spec_id, "/netinfra/router")
+            ss = tmf633.get_service_specification_json(root, spec_id)
+            if ss is not None:
+                testing.assertEqual(get_str(ss, "id"), spec_id)
+            else:
+                testing.error("TMF633 did not return service specification {spec_id}")
+            test_swagger.check_gets(doc, [
+                (r"/service/{id}", "item", item),
+                ("/service", "list", std.json.encode_list(get_service_list_json(data, root)))
+            ])
+            t.success()
+        except Exception as e:
+            t.failure(e)

@@ -1,0 +1,127 @@
+"""Small test helper for the Swagger 2.0 schema subset in TMF633/640 v4.0.0.
+Only date-time offset presence is checked for formats. Extra fields are allowed.
+"""
+import file
+import std.json
+import std.re
+import testing
+
+
+def _string(v: ?value) -> str:
+    if isinstance(v, str):
+        return v
+    raise ValueError("Expected a Swagger string")
+
+
+def _object(v: ?value) -> dict[str, ?value]:
+    if isinstance(v, dict):
+        return v
+    raise ValueError("Expected a Swagger object")
+
+
+def _at(doc: dict[str, ?value], keys: list[str]) -> dict[str, ?value]:
+    for k in keys:
+        doc = _object(doc[k])
+    return doc
+
+
+def load(t: testing.EnvT, api: str) -> dict[str, ?value]:
+    f = file.ReadFile(file.ReadFileCap(file.FileCap(t.env.cap)), "test/tmf-v4/{api}.json")
+    try:
+        doc = std.json.decode(f.read().decode())
+        testing.assertEqual(_string(doc["swagger"]), "2.0")
+        testing.assertEqual(_string(_object(doc["info"])["version"]), "4.0.0")
+        return doc
+    finally:
+        await async f.close()
+
+
+def _walk(defs: dict[str, ?value], schema: dict[str, ?value], v: ?value,
+          path: str, issues: list[str]):
+    for key in schema:
+        if key not in ["$ref", "type", "required", "properties", "items", "minItems",
+                       "enum", "format", "description", "example", "default"]:
+            raise ValueError("Unsupported schema keyword {key} at {path}")
+    ref = schema.get("$ref")
+    if isinstance(ref, str):
+        if not ref.startswith("#/definitions/"):
+            raise ValueError("Unsupported reference {ref}")
+        # ServiceRefOrValue can contain further ServiceRefOrValue instances.
+        # Follow the instance instead of eagerly expanding definitions.
+        _walk(defs, _object(defs[ref[len("#/definitions/"):]]), v, path, issues)
+        return
+    if not schema:  # Both APIs use an empty schema for Any.
+        return
+    kind = _string(schema["type"])
+    if kind == "object" and isinstance(v, dict):
+        required = schema.get("required")
+        if isinstance(required, list):
+            for name in required:
+                if isinstance(name, str) and name not in v:
+                    issues.append("{path}/{name} missing required field")
+        props = _object(schema["properties"])
+        for name, val in v.items():
+            if name in props:
+                _walk(defs, _object(props[name]), val, "{path}/{name}", issues)
+    elif kind == "array" and isinstance(v, list):
+        minimum = schema.get("minItems")
+        if isinstance(minimum, int) and len(v) < minimum:
+            issues.append("{path} requires minItems={minimum}")
+        for i, val in enumerate(v):
+            _walk(defs, _object(schema["items"]), val, "{path}/{i}", issues)
+    elif kind == "string" and isinstance(v, str):
+        choices = schema.get("enum")
+        if isinstance(choices, list) and v not in [_string(item) for item in choices]:
+            issues.append("{path} invalid enum value {v}")
+        if "format" in schema and _string(schema["format"]) == "date-time":
+            if std.re.match(r"([Zz]|[+-]\d\d:\d\d)$", v) is None:
+                issues.append("{path} missing date-time offset in {v}")
+    elif kind == "boolean" and isinstance(v, bool):
+        return
+    elif kind in ["integer", "number"] and (isinstance(v, int) or isinstance(v, bigint)):
+        return
+    elif kind == "number" and isinstance(v, float):
+        return
+    else:
+        issues.append("{path} expected {kind}")
+
+
+def check(doc: dict[str, ?value], schema: dict[str, ?value], v: ?value, label: str) -> list[str]:
+    issues: list[str] = []
+    _walk(_object(doc["definitions"]), schema, v, label, issues)
+    return issues
+
+
+def request_schema(doc: dict[str, ?value], path: str, method: str) -> dict[str, ?value]:
+    params = _at(doc, ["paths", path, method])["parameters"]
+    if isinstance(params, list):
+        for p in params:
+            param = _object(p)
+            if _string(param["in"]) == "body":
+                return _object(param["schema"])
+    raise ValueError("Missing {method} {path} body schema")
+
+
+def encode_resource(d: ?dict[str, ?value]) -> str:
+    if d is not None:
+        return std.json.encode(d)
+    raise AssertionError("Expected a resource")
+
+
+def response_schema(doc: dict[str, ?value], path: str, method: str, status: str) -> dict[str, ?value]:
+    return _at(doc, ["paths", path, method, "responses", status, "schema"])
+
+
+def check_gets(doc: dict[str, ?value], cases: list[(str, str, str)]):
+    """Validate (Swagger path, fixture name, serialized body) cases together."""
+    issues: list[str] = []
+    for path, label, body in cases:
+        schema = response_schema(doc, path, "get", "200")
+        if body.lstrip().startswith("["):
+            data = std.json.decode_list(body)
+            testing.assertTrue(len(data) > 0, "Empty fixture {label}")
+            issues.extend(check(doc, schema, data, label))
+        else:
+            issues.extend(check(doc, schema, std.json.decode(body), label))
+    if issues:
+        testing.error("\n" + "\n".join(issues))

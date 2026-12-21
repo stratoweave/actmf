@@ -34,11 +34,15 @@
                     {
                         "id": "interface-name",
                         "name": "interface-name",
+                        "valueType": "string",
+                        "value": "GigabitEthernet0/1",
                         "@type": "Characteristic"
                     },
                     {
                         "id": "speed",
                         "name": "speed",
+                        "valueType": "integer",
+                        "value": 1000,
                         "@type": "Characteristic"
                     }
                 ],
@@ -56,6 +60,8 @@
                             {
                                 "id": "device-name",
                                 "name": "device-name",
+                                "valueType": "string",
+                                "value": "AM-CORE-1",
                                 "@type": "Characteristic"
                             }
                         ],

@@ -15,6 +15,10 @@ path = [
 SPDX-FileCopyrightText = "Deutsche Telekom AG"
 SPDX-License-Identifier = "BSD-3-Clause"
 
+[[annotations]]
+path = "test/tmf-v4/*.json"
+SPDX-FileCopyrightText = "TM Forum"
+SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
 path = [

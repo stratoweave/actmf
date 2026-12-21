@@ -10,11 +10,12 @@ import yang.data as ydata
 import yang.json as yjson
 from yang.identityref import Identityref, PartialIdentityref
 import yang.schema as yschema
+from yang.type import Decimal
 
-import cfs
 import test_swagger
 import tmf633
 import tmf_yang
+import yang_mapping
 
 _NS_TMF = "http://stratoweave.org/yang/stratoweave-tmf"
 
@@ -193,12 +194,18 @@ def _split_feature_id_segments(feature_id: str) -> list[str]:
         return []
     return _split_xpath_segments(feature_id)
 
+def _clear_nesting_links(features: list[Feature]) -> None:
+    # Nesting follows the mapped paths. A payload or older schema can still
+    # refer to a feature that is now ignored.
+    for feature in features:
+        feature.featureRelationship = [r for r in feature.featureRelationship if r.relationshipType not in ["parent", "composedOf"]]
+
 def _derive_feature_relationships(features: list[Feature]) -> None:
     # Feature paths define the hierarchy. Rebuild its links for API responses,
     # retaining relationship types that describe something other than nesting.
+    _clear_nesting_links(features)
     by_path: dict[str, Feature] = {}
     for feature in features:
-        feature.featureRelationship = [r for r in feature.featureRelationship if r.relationshipType != "parent" and r.relationshipType != "composedOf"]
         feature_id = feature.id
         if feature_id is not None:
             by_path["/".join(_split_feature_id_segments(feature_id))] = feature
@@ -240,9 +247,9 @@ class FeatureYangData(object):
                 return feature
         return None
 
-    def _get_direct_list_features(self, name: str) -> list[(key: dict[str, value], feature: Feature)]:
+    def _get_direct_list_features(self, name: str) -> list[(key: dict[str, str], feature: Feature)]:
         parent_segments = _split_feature_id_segments(self.currentPathId)
-        direct_features: list[(key: dict[str, value], feature: Feature)] = []
+        direct_features: list[(key: dict[str, str], feature: Feature)] = []
         for feature in self.features:
             feature_id = feature.id
             if feature_id is not None:
@@ -257,6 +264,12 @@ class FeatureYangData(object):
                 direct_features.append((key=parsed.key_values, feature=feature))
         return direct_features
 
+
+def _yang_json_value(val: ?value, schema: yschema.DNodeLeaf) -> ?value:
+    # TMF represents an empty leaf by true, YANG JSON uses [null].
+    if isinstance(schema.type, yschema.DTypeEmpty) and isinstance(val, bool) and val:
+        return [None]
+    return val
 
 extension FeatureYangData (ydata.YangData):
     def take_container(self, schema: yschema.DContainer, ns_qualified: bool, path: list[ydata.PathElement]=[]) -> ?(op: ?str, val: ?value):
@@ -281,8 +294,8 @@ extension FeatureYangData (ydata.YangData):
             leaf_value = entry.value
             if entry.name == schema.name and leaf_value is not None:
                 new_path = path + [ydata.PathElement(schema)]
-                if cfs.json_type_and_yang_type_match(entry.valueType, schema.type.builtin_type):
-                    parsed = yjson.try_parse_json_value(leaf_value, schema, schema.type, new_path, root)
+                if yang_mapping.json_type_and_yang_type_match(entry.valueType, schema.type.builtin_type):
+                    parsed = yjson.try_parse_json_value(_yang_json_value(leaf_value, schema), schema, schema.type, new_path, root)
                     if parsed is not None:
                         return (op=None, val=parsed)
                 raise ydata.YangValidationError(path, schema.type, leaf_value)
@@ -293,28 +306,28 @@ extension FeatureYangData (ydata.YangData):
             leaflist_data = entry.value
             entry_value_type = entry.valueType
             if entry.name == schema.name and leaflist_data is not None and entry_value_type is not None:
-                if cfs.json_type_and_yang_type_match(entry_value_type[:-5] if entry_value_type.endswith("Array") else entry_value_type, schema.type.builtin_type):
+                if yang_mapping.json_type_and_yang_type_match(entry_value_type[:-5] if entry_value_type.endswith("Array") else entry_value_type, schema.type.builtin_type):
                     if isinstance(leaflist_data, list):
                         new_path = path + [ydata.PathElement(schema)]
                         values: list[(op: ?str, val: ?value)] = []
                         for item in leaflist_data:
-                            parsed = yjson.try_parse_json_value(item, schema, schema.type, new_path, root)
+                            parsed = yjson.try_parse_json_value(_yang_json_value(item, schema), schema, schema.type, new_path, root)
                             if parsed is not None:
                                 values.append((op=None, val=parsed))
                         return values
                 raise ydata.YangValidationError(path, schema.type, leaflist_data)
         return []
 
-def from_characteristic(root: yschema.DRoot, data: list[Characteristic], features: ?list[Feature]=None, path_id: ?str=None, loose: bool=False, root_path: ?list[str]=None) -> ygdata.Container:
-    def type_narrower(v):
-        if isinstance(v, FeatureYangData):
-            return v
-        raise ValueError("Value is not FeatureYangData: {type(v)}")
+def _as_feature_data(v: ?value) -> FeatureYangData:
+    if isinstance(v, FeatureYangData):
+        return v
+    raise ValueError("Value is not FeatureYangData: {type(v)}")
 
+def from_characteristic(root: yschema.DRoot, data: list[Characteristic], features: ?list[Feature]=None, path_id: ?str=None, loose: bool=False, root_path: ?list[str]=None) -> ygdata.Container:
     normalized_features = features if features is not None else []
     normalized_path_id = path_id if path_id is not None else ""
     normalized_root_path = root_path if root_path is not None else []
-    return ydata.from_data(root, FeatureYangData(normalized_path_id, data, normalized_features), type_narrower, loose, normalized_root_path)
+    return ydata.from_data(yang_mapping.mapping_schema(root).schema, FeatureYangData(normalized_path_id, data, normalized_features), _as_feature_data, loose, normalized_root_path)
 
 def _service_instance(layer_config: ygdata.Node, top_schema: yschema.DRoot, segments: list[str]) -> ?ygdata.Node:
     config = layer_config
@@ -340,9 +353,17 @@ def _service_instance(layer_config: ygdata.Node, top_schema: yschema.DRoot, segm
             return None
     return config
 
+def _excluded_service_path(schema: yschema.DRoot, path: list[str]) -> bool:
+    node: yschema.DNode = schema
+    for name in path:
+        node = node.get(name)
+        if not yang_mapping.is_mapped_config(node):
+            return True
+    return False
+
 def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, service_id: ?str = None) -> ?value:
     services_json = []
-    tmf_spec = cfs.services_from_schema(top_schema)
+    tmf_spec = yang_mapping.services_from_schema(top_schema)
     services = layer_config.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
         for s in services.elements.values():
@@ -350,13 +371,19 @@ def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, serv
             if service_id is not None and service_id != sid:
                 continue
             segments = _split_xpath_segments(sid)
-            spec_id = cfs.service_specification_id_from_path([_parse_xpath_segment(segment).name for segment in segments])
+            path = [_parse_xpath_segment(segment).name for segment in segments]
+            spec_id = yang_mapping.service_specification_id_from_path(path)
             if spec_id not in tmf_spec:
+                if _excluded_service_path(top_schema, path):
+                    continue
                 raise ValueError("Invalid service id {sid}: {spec_id} is not a service specification")
             instance = _service_instance(layer_config, top_schema, segments)
             if instance is not None:
                 service = Service.from_gdata(s)
-                add_leaf_properties_to_service_characteristics(instance, service)
+                if service.serviceSpecification.id != spec_id:
+                    raise ValueError("Service {sid} does not belong to {service.serviceSpecification.id}")
+                _map_service_data(instance, service, tmf_spec[spec_id])
+                _derive_feature_relationships(service.feature)
                 for ref in service.supportingService:
                     target = services.get_opt_list_entry(ygdata.key_str_part(ref.id!))
                     if target is not None:
@@ -434,15 +461,15 @@ def _supporting_keys(refs: list[ServiceRefOrValue], path: list[str]) -> dict[str
         if [p.name for p in prefix] == path:
             candidate = prefix[-1].key_values
             if keys is not None and keys != candidate:
-                raise ValueError("Ambiguous supporting service for {cfs.service_specification_id_from_path(path)}")
+                raise ValueError("Ambiguous supporting service for {yang_mapping.service_specification_id_from_path(path)}")
             keys = candidate
     if keys is not None:
         return keys
-    raise ValueError("Missing supporting service for {cfs.service_specification_id_from_path(path)}")
+    raise ValueError("Missing supporting service for {yang_mapping.service_specification_id_from_path(path)}")
 
-def _service_config(service: Service, top_schema: yschema.DRoot) -> (ygdata.Node, str):
+def _service_config(service: Service, top_schema: yschema.DRoot, mapping: yang_mapping.ServiceMapping) -> (ygdata.Node, str):
     """Build the service's configuration, including only keys for ancestor lists."""
-    path = cfs.split_service_specification_id(service.serviceSpecification.id)
+    path = yang_mapping.split_service_specification_id(service.serviceSpecification.id)
     schema = top_schema
     root_path = []
     config = ygdata.Container()
@@ -452,7 +479,10 @@ def _service_config(service: Service, top_schema: yschema.DRoot) -> (ygdata.Node
         schema = schema.get(name)
         root_path.append("{schema.module}:{schema.name}")
         if i == len(path) - 1:
-            entry = from_characteristic(top_schema, service.serviceCharacteristic, service.feature, root_path=root_path)
+            data = FeatureYangData("", service.serviceCharacteristic, service.feature)
+            entry = ydata.from_data(top_schema, data, _as_feature_data, root_path=root_path)
+            _map_service_data(entry, service, mapping)
+            _clear_nesting_links(service.feature)
             service.name = get_key_value(entry, schema) if isinstance(schema, yschema.DList) else name
         elif isinstance(schema, yschema.DContainer):
             entry = ygdata.Container(presence=schema.presence, ns=schema.namespace, module=schema.module)
@@ -475,7 +505,8 @@ def _service_config(service: Service, top_schema: yschema.DRoot) -> (ygdata.Node
     return config, sid
 
 def json_to_gdata(data: dict[str, ?value], top_schema: yschema.DRoot) -> (ygdata.Node, str):
-    tmf_spec = cfs.services_from_schema(top_schema)
+    projection = yang_mapping.mapping_schema(top_schema)
+    tmf_spec = projection.services
     stored: dict[str, Service] = {}
 
     def create(payload: dict[str, ?value]) -> (ygdata.Node, str):
@@ -499,7 +530,7 @@ def json_to_gdata(data: dict[str, ?value], top_schema: yschema.DRoot) -> (ygdata
                 ref = _service_ref(support_id, child.href, child.name, child.type)
             service.supportingService.append(ref)
 
-        config, sid = _service_config(service, top_schema)
+        config, sid = _service_config(service, projection.schema, tmf_spec[service.serviceSpecification.id])
         for child_config in supporting_configs:
             config = ygdata.merge(child_config, config)
         stored[sid] = service
@@ -546,80 +577,74 @@ def _value_matches_xpath_string(v, expected: str) -> bool:
     return _value_to_xpath_string(v) == expected
 
 def _json_safe_value(v):
+    if isinstance(v, ygdata.Present):
+        return True
+    if isinstance(v, Decimal):
+        return v.to_float()
     if isinstance(v, PartialIdentityref):
         return _value_to_xpath_string(v)
     return ygdata.json_val(v)
 
-def _response_characteristics(gd: ?ygdata.Node, characteristics: list[Characteristic]) -> list[Characteristic]:
-    if isinstance(gd, ygdata.Container):
-        for k, v in gd.children.items():
-            if isinstance(v, ygdata.Leaf):
-                for chr in characteristics:
-                    if chr.name == k.name:
-                        chr.valueType = cfs.gdata_type_to_tmf_type(v)
-                        chr.value = _json_safe_value(v.val)
-                        break
-            elif isinstance(v, ygdata.LeafList):
-                for chr in characteristics:
-                    if chr.name == k.name:
-                        chr.valueType = cfs.gdata_type_to_tmf_type(v)
-                        chr.value = [_json_safe_value(e.val) for e in v.entries]
-                        break
-    # A characteristic without its destination leaf has no value to report.
-    return [c for c in characteristics if c.value is not None]
-
-def _get_feature_gdata(gd: ygdata.Node, feature_id: ?str) -> ?ygdata.Node:
-    if isinstance(feature_id, str):
-        current: ygdata.Node = gd
-        for segment in _split_feature_id_segments(feature_id):
-            if not isinstance(current, ygdata.Container):
-                return None
-            parsed = _parse_xpath_segment(segment)
-            child = None
-            for child_id, child_node in current.children.items():
-                if child_id.name == parsed.name:
-                    child = child_node
-                    break
-            if child is None:
-                return None
-            if len(parsed.key_values) > 0:
-                if isinstance(child, ygdata.List):
-                    entry = None
-                    for element in child.elements.values():
-                        if _list_entry_matches_xpath_keys(element, child.keys, parsed.key_values):
-                            entry = element
-                            break
-                    if isinstance(entry, ygdata.Container):
-                        current = entry
-                    else:
-                        return None
-                else:
-                    return None
-            elif isinstance(child, ygdata.Container):
-                current = child
-            elif isinstance(child, ygdata.List):
-                current = child
-            elif isinstance(child, ygdata.Leaf):
-                current = child
-            elif isinstance(child, ygdata.LeafList):
-                current = child
+def _response_characteristics(gd: ygdata.Node, characteristics: list[Characteristic], schema: yschema.DNodeInner) -> list[Characteristic]:
+    # Stored characteristics supply metadata, never the set of owned values.
+    by_name = {c.name: c for c in characteristics}
+    result = []
+    for child in schema.children:
+        if isinstance(child, yschema.DNodeLeaf):
+            node = gd.children.get(child.gname)
+            if isinstance(node, ygdata.Leaf):
+                val = _json_safe_value(node.val)
+            elif isinstance(node, ygdata.LeafList):
+                val = [_json_safe_value(e.val) for e in node.entries]
             else:
-                return None
-        return current
+                continue
+            existing = by_name.get(child.name)
+            field = existing if existing is not None else Characteristic(child.name, child.name, None, [], None, None)
+            field.valueType = yang_mapping.gdata_type_to_tmf_type(node!)
+            field.value = val
+            result.append(field)
+    return result
 
-def _response_features(gd: ?ygdata.Node, features: list[Feature]) -> list[Feature]:
-    if gd is not None:
-        for feature in features:
-            feature_gd = _get_feature_gdata(gd, feature.id)
-            feature.featureCharacteristic = _response_characteristics(feature_gd, feature.featureCharacteristic)
-        _derive_feature_relationships(features)
-        return features
-    return []
+def _map_service_data(gd: ygdata.Node, service: Service, mapping: yang_mapping.ServiceMapping) -> None:
+    """Map all owned configuration and keep metadata only for mapped nodes."""
+    features: list[Feature] = []
 
-def add_leaf_properties_to_service_characteristics(gd: ygdata.Node, service: Service) -> None:
-    service.serviceCharacteristic = _response_characteristics(gd, service.serviceCharacteristic)
-    service.feature = _response_features(gd, service.feature)
+    def walk(config: ygdata.Node, schema: yschema.DNodeInner, path: str) -> None:
+        metadata = FeatureYangData(path, [], service.feature)
 
+        def add(child: yschema.DNodeInner, entry: ygdata.Node, segment: str, stored: ?Feature) -> None:
+            feature_id = "{path}/{segment}" if path else segment
+            feature = stored if stored is not None else Feature(feature_id, None, None, feature_id, [], [], [], None)
+            feature.featureCharacteristic = _response_characteristics(entry, feature.featureCharacteristic, child)
+            features.append(feature)
+            walk(entry, child, feature.id!)
+
+        for child in schema.children:
+            if isinstance(child, yschema.DContainer):
+                node = config.children.get(child.gname)
+                stored = metadata._get_direct_feature(child.name)
+                if isinstance(node, ygdata.Container):
+                    add(child, node, child.name, stored)
+                elif stored is not None and not child.presence:
+                    # YANG elides empty non-presence containers.
+                    add(child, ygdata.Container(), child.name, stored)
+            elif isinstance(child, yschema.DList):
+                node = config.children.get(child.gname)
+                if isinstance(node, ygdata.List):
+                    candidates = metadata._get_direct_list_features(child.name)
+                    for entry in node.entries():
+                        stored = None
+                        for candidate in candidates:
+                            if _list_entry_matches_xpath_keys(entry, child.key_gnames, candidate.key):
+                                stored = candidate.feature
+                                break
+                        add(child, entry, _xpath_segment_for_list_entry(child, entry), stored)
+
+    service.category = mapping.category
+    service.serviceSpecification.referredType = mapping.specification_type
+    service.serviceCharacteristic = _response_characteristics(gd, service.serviceCharacteristic, mapping.schema)
+    walk(gd, mapping.schema, "")
+    service.feature = features
 
 def get_opt_obj(d: dict[str, ?value], key: str) -> ?dict[str, ?value]:
     v = d.get(key)
@@ -2701,21 +2726,8 @@ def _test_json_to_gdata_edge_device_access_interface():
         "serviceSpecification": {
             "id": "/edge-device/access-interface"
         },
-        "supportingService": [
-            {
-                "serviceCharacteristic": [
-                    {
-                        "id": "device-name",
-                        "name": "device-name",
-                        "valueType": "string",
-                        "value": "AM-CORE-1"
-                    }
-                ],
-                "serviceSpecification": {
-                    "id": "/edge-device"
-                }
-            }
-        ]
+        # A sibling service identifies the shared, unmapped ancestor list.
+        "supportingService": [{"id": "/edge-device[device-name='AM-CORE-1']/system"}]
     }
     yang_schema = r"""module edge {
   namespace "http://example.com/edge";
@@ -2726,7 +2738,7 @@ def _test_json_to_gdata_edge_device_access_interface():
 
     list edge-device {
         key "device-name";
-        tmf:cfs-service "Edge Device";
+        container system { tmf:rfs-service "Edge Device"; }
         leaf device-name {
             type string;
             description "Name of the edge device";
@@ -2765,7 +2777,7 @@ def _edge_device_vlan_create() -> (yschema.DRoot, dict[str, ?value]):
             }
         ],
         "serviceSpecification": {
-            "id": "/edge-device/access-interface/vlan"
+            "id": "/vlan"
         },
         "supportingService": [
             {
@@ -2784,7 +2796,7 @@ def _edge_device_vlan_create() -> (yschema.DRoot, dict[str, ?value]):
                     }
                 ],
                 "serviceSpecification": {
-                    "id": "/edge-device/access-interface"
+                    "id": "/access-interface"
                 },
                 "supportingService": [
                     {
@@ -2813,31 +2825,19 @@ def _edge_device_vlan_create() -> (yschema.DRoot, dict[str, ?value]):
 
     list edge-device {
         key "device-name";
-        tmf:cfs-service "Edge Device";
-        leaf device-name {
-            type string;
-            description "Name of the edge device";
-        }
-        list access-interface {
-            key "interface-name";
-            tmf:cfs-service "Access Interface";
-            leaf interface-name {
-                type string;
-                description "Name of the access interface";
-            }
-            leaf speed {
-                type int32;
-                description "Speed of the interface in Mbps";
-            }
-            list vlan {
-                key "vlan-id";
-                tmf:cfs-service "VLAN";
-                leaf vlan-id {
-                    type uint16;
-                    description "VLAN Identifier";
-                }
-            }
-        }
+        tmf:rfs-service "Edge Device";
+        leaf device-name { type string; }
+    }
+    list access-interface {
+        key "interface-name";
+        tmf:rfs-service "Access Interface";
+        leaf interface-name { type string; }
+        leaf speed { type int32; }
+    }
+    list vlan {
+        key "vlan-id";
+        tmf:cfs-service "VLAN";
+        leaf vlan-id { type uint16; }
     }
 }"""
     return yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema]), json_data
@@ -2856,8 +2856,8 @@ def _test_supporting_service_instances():
     schema, body = _edge_device_vlan_create()
     edit, sid = json_to_gdata(body, schema)
     device = "/edge-device[device-name='AM-CORE-1']"
-    interface = "{device}/access-interface[interface-name='GigabitEthernet0/1']"
-    vlan = "{interface}/vlan[vlan-id='100']"
+    interface = "/access-interface[interface-name='GigabitEthernet0/1']"
+    vlan = "/vlan[vlan-id='100']"
     testing.assertEqual(sid, vlan)
     config = ygdata.patch(ygdata.Container(), edit)!
     items = get_service_list_json(config, schema)
@@ -2866,6 +2866,9 @@ def _test_supporting_service_instances():
     for service_id in [vlan, interface, device]:
         item = by_id[service_id]
         testing.assertEqual(get_str(item, "@type"), "Service")
+        testing.assertEqual(get_str(item, "category"), "CFS" if service_id == vlan else "RFS")
+        spec_type = "CustomerFacingServiceSpecification" if service_id == vlan else "ResourceFacingServiceSpecification"
+        testing.assertEqual(get_str(get_obj(item, "serviceSpecification"), "@referredType"), spec_type)
         testing.assertEqual(get_str(item, "href"), _service_href(service_id))
         testing.assertEqual(test_swagger.encode_resource(get_service_json(config, schema, service_id)), std.json.encode(item))
     for owner, target in [(vlan, interface), (interface, device)]:
@@ -2887,7 +2890,7 @@ def _test_supporting_service_instances():
     body["supportingService"] = by_id[vlan]["supportingService"]
     get_list(body["serviceCharacteristic"])[0]["value"] = 101
     second, second_id = json_to_gdata(body, schema)
-    testing.assertEqual(second_id, "{interface}/vlan[vlan-id='101']")
+    testing.assertEqual(second_id, "/vlan[vlan-id='101']")
     stored = second.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     testing.assertEqual([get_child_str(s, _q("id")) for s in get_yang_list_elements(stored)], [second_id])
     updated = ygdata.patch(config, second)!
@@ -3039,6 +3042,111 @@ def _test_feature_relationships_from_paths():
     _derive_feature_relationships([root, child])
     testing.assertEqual(len(root.featureRelationship), 0)
 
+def _test_service_mapping_ownership():
+    model = r"""module access {
+        yang-version 1.1;
+        namespace "urn:access";
+        prefix a;
+        import ietf-yang-tmf-map { prefix tmf; }
+
+        container port {
+            presence "Enable port";
+            leaf name { type string; mandatory true; }
+            leaf secret { type string; mandatory true; tmf:ignore; }
+            leaf-list private-tags { type string; tmf:ignore; }
+            leaf status { type string; config false; }
+            container options {
+                leaf mtu { type int32; }
+                leaf password { type string; tmf:ignore; }
+                container internal {
+                    tmf:ignore;
+                    leaf token { type string; }
+                }
+                list queue {
+                    key id;
+                    leaf id { type string; }
+                    leaf weight { type int32; }
+                }
+            }
+        }
+    }"""
+    annotations = r"""module mapping {
+        yang-version 1.1;
+        namespace "urn:mapping";
+        prefix m;
+        import access { prefix a; }
+        import ietf-yang-tmf-map { prefix map; }
+
+        augment "/a:port" {
+            map:rfs-service "Port";
+            leaf label { type string; }
+        }
+    }"""
+    schema = yang.compile([tmf_yang.ietf_yang_tmf_map, model, annotations])
+    body = std.json.decode(r"""{
+        "serviceSpecification": {"id":"/port"},
+        "serviceCharacteristic": [
+            {"id":"port-name","name":"name","valueType":"string","value":"eth0"},
+            {"id":"secret","name":"secret","valueType":"string","value":"hidden"},
+            {"id":"private-tags","name":"private-tags","valueType":"stringArray","value":["hidden"]},
+            {"id":"status","name":"status","valueType":"string","value":"hidden"}
+        ],
+        "feature": [
+            {"id":"options","name":"options",
+             "featureRelationship":[{"id":"options/internal","name":"internal","relationshipType":"composedOf"}],
+             "featureCharacteristic":[
+                {"id":"mtu","name":"mtu","valueType":"integer","value":1500},
+                {"id":"password","name":"password","valueType":"string","value":"hidden"}
+            ]},
+            {"id":"options/internal","name":"internal","featureCharacteristic":[
+                {"id":"token","name":"token","valueType":"string","value":"hidden"}
+            ]}
+        ]
+    }""")
+    config, sid = json_to_gdata(body, schema)
+    testing.assertEqual(sid, "/port")
+    # Neither the configuration edit nor the TMF metadata includes excluded nodes.
+    for name in ["secret", "private-tags", "status", "password", "internal", "token", "hidden"]:
+        testing.assertEqual(name in config.prsrc(), False, name)
+    # The low-level characteristic parser uses the same filtered schema.
+    service = Service.from_json(body)
+    entry = from_characteristic(schema, service.serviceCharacteristic, service.feature, root_path=["access:port"])
+    testing.assertEqual("hidden" in entry.prsrc(), False)
+    testing.assertEqual(schema.get("port").get("secret").name, "secret")
+    # A previous mapping may have stored metadata for fields now excluded.
+    previous = yang.compile([tmf_yang.ietf_yang_tmf_map, model.replace("tmf:ignore;", "").replace("config false;", ""), annotations])
+    old, _ = json_to_gdata(body, previous)
+    testing.assertEqual("secret" in old.prsrc(), True)
+    port = old.children[ygdata.Id("urn:access", "port")]
+    port.children[ygdata.Id("urn:mapping", "label")] = ygdata.Leaf("live")
+    options = port.children[ygdata.Id("urn:access", "options")]
+    key = ygdata.Id("urn:access", "id")
+    options.children[ygdata.Id("urn:access", "queue")] = ygdata.List([key], [
+        ygdata.Container({key: ygdata.Leaf("a/b"), ygdata.Id("urn:access", "weight"): ygdata.Leaf(10)})
+    ])
+    item = get_service_json(old, schema, sid)!
+    testing.assertEqual(get_str(item, "category"), "RFS")
+    fields = get_list(item["serviceCharacteristic"])
+    testing.assertEqual([get_str(c, "id") for c in fields], ["port-name", "label"])
+    testing.assertEqual(get_str(fields[1], "value"), "live")
+    features = get_list(item["feature"])
+    testing.assertEqual([get_str(f, "id") for f in features], ["options", "options/queue[id='a/b']"])
+    testing.assertEqual([get_str(c, "name") for c in get_list(features[0]["featureCharacteristic"])], ["mtu"])
+    testing.assertEqual([get_str(c, "name") for c in get_list(features[1]["featureCharacteristic"])], ["id", "weight"])
+    testing.assertEqual("hidden" in std.json.encode(item), False)
+    testing.assertEqual(std.json.encode(get_service_list_json(old, schema)[0]), std.json.encode(item))
+    excluded = yang.compile([tmf_yang.ietf_yang_tmf_map, model.replace(r"container port {", r"container port { tmf:ignore;"), annotations])
+    testing.assertEqual(get_service_json(old, excluded, sid) is None, True)
+    testing.assertEqual(len(get_service_list_json(old, excluded)), 0)
+    # Ignoring one mandatory leaf must not relax the others.
+    body["serviceCharacteristic"] = []
+    try:
+        json_to_gdata(body, schema)
+    except ValueError as e:
+        testing.assertEqual("/port/name" in str(e), True)
+        return
+    testing.error("Missing mandatory mapped leaf accepted")
+
 def _test_empty_container_features_roundtrip():
     schema = yang.compile([tmf_yang.ietf_yang_tmf_map, r"""module netinfra {
         yang-version "1.1";
@@ -3071,11 +3179,28 @@ def _test_response_characteristic_values():
     config = ygdata.Container({
         _q("active"): ygdata.Leaf(False),
         _q("count"): ygdata.Leaf(0),
-        _q("tags"): ygdata.LeafList(entries)
+        _q("tags"): ygdata.LeafList(entries),
+        _q("flag"): ygdata.Leaf(ygdata.Present()),
+        _q("rate"): ygdata.Leaf(Decimal.parse("1.5")),
+        _q("data"): ygdata.Leaf(b"abc")
     })
-    values = _response_characteristics(config, fields)
-    testing.assertEqual([c.name for c in values], ["active", "count", "tags"])
-    testing.assertEqual(std.json.encode_list([c.value for c in values]), "[false,0,[]]")
+    schema = yang.compile([r"""module fields {
+        namespace "http://stratoweave.org/yang/stratoweave-tmf";
+        prefix f;
+        leaf active { type boolean; }
+        leaf count { type int32; }
+        leaf-list tags { type string; }
+        leaf absent { type string; }
+        leaf flag { type empty; }
+        leaf rate { type decimal64 { fraction-digits 1; } }
+        leaf data { type binary; }
+    }"""])
+    values = _response_characteristics(config, fields, schema)
+    testing.assertEqual([c.name for c in values], ["active", "count", "tags", "flag", "rate", "data"])
+    testing.assertEqual(std.json.encode_list([c.value for c in values]), '[false,0,[],true,1.5,"YWJj"]')
+    restored = from_characteristic(schema, values)
+    for name in ["flag", "rate", "data"]:
+        testing.assertEqual(ygdata.vals_equal(restored.get_leaf(_q(name)).val, config.get_leaf(_q(name)).val), True, name)
 
 def _test_json_to_gdata_netinfra_router_nested_features():
     json_data = {

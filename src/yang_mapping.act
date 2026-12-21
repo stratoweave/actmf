@@ -1,0 +1,250 @@
+import testing
+
+import tmf_yang
+import yang
+import yang.gdata as ygdata
+from yang.identityref import Identityref, PartialIdentityref
+import yang.schema as yschema
+from yang.type import Decimal
+
+_TMF_YANG_MAP_NS = "urn:ietf:params:xml:ns:yang:ietf-yang-tmf-map"
+
+def service_specification_id_from_path(path: list[str]) -> str:
+    if len(path) == 0:
+        raise ValueError("Expected non-empty schema path")
+    return "/" + "/".join(path)
+
+def append_service_specification_id(path: str, segment: str) -> str:
+    if path == "":
+        return "/{segment}"
+    return "{path}/{segment}"
+
+def split_service_specification_id(service_specification_id: str) -> list[str]:
+    if service_specification_id == "":
+        return []
+    if not service_specification_id.startswith("/"):
+        raise ValueError("Invalid service specification id {service_specification_id}")
+    if len(service_specification_id) == 1:
+        return []
+    return service_specification_id[1:].split("/")
+
+class ServiceMapping(object):
+    """The configuration owned by one CFS or RFS specification."""
+    name: str
+    description: str
+    category: str
+    specification_type: str
+    schema: yschema.DNodeInner
+
+    def __init__(self, name: str, category: str, schema: yschema.DNodeInner):
+        self.name = name
+        description = schema.description
+        self.description = description if description is not None else ""
+        self.category = category
+        self.specification_type = "CustomerFacingServiceSpecification" if category == "CFS" else "ResourceFacingServiceSpecification"
+        self.schema = schema
+
+def _has_extension(node: yschema.DNode, name: str) -> bool:
+    for ext in node.exts:
+        if ext.namespace == _TMF_YANG_MAP_NS and ext.name == name:
+            return True
+    return False
+
+def is_mapped_config(node: yschema.DNode) -> bool:
+    return node.config and not _has_extension(node, "ignore")
+
+def is_tmf_cfs_service(node: yschema.DNode) -> bool:
+    return isinstance(node, yschema.DNodeInner) and is_mapped_config(node) and _has_extension(node, "cfs-service")
+
+def is_tmf_rfs_service(node: yschema.DNode) -> bool:
+    return isinstance(node, yschema.DNodeInner) and is_mapped_config(node) and _has_extension(node, "rfs-service")
+
+def _with_children(node: yschema.DNodeInner, children: list[yschema.DNode]) -> yschema.DNodeInner:
+    # Keep the original schema intact for other APIs and for resolving YANG types.
+    if isinstance(node, yschema.DContainer):
+        return yschema.DContainer(node.module, node.namespace, node.prefix, node.name,
+            config=node.config, description=node.description, if_feature=node.if_feature,
+            must=node.must, presence=node.presence, reference=node.reference, status=node.status,
+            when=node.when, exts=node.exts, children=children, adata_name=node.adata_name)
+    if isinstance(node, yschema.DList):
+        return yschema.DList(node.module, node.namespace, node.prefix, node.name,
+            key=node.key, config=node.config, description=node.description, if_feature=node.if_feature,
+            max_elements=node.max_elements, min_elements=node.min_elements, must=node.must,
+            ordered_by=node.ordered_by, reference=node.reference, status=node.status,
+            unique=node.unique, when=node.when, exts=node.exts, children=children, adata_name=node.adata_name)
+    raise ValueError("Expected a container or list at {node.name}")
+
+def mapping_schema(top_schema: yschema.DRoot) -> (schema: yschema.DRoot, services: dict[str, ServiceMapping]):
+    """Discover disjoint roots and exclude ignored and state data from parsing.
+
+    Only copy ancestors of excluded nodes. Other users of the same compiled
+    schema still see the full tree, including mandatory nodes outside TMF.
+    """
+    services: dict[str, ServiceMapping] = {}
+
+    def walk(parent: yschema.DNodeInner, path: str, owner: ?str) -> ?list[yschema.DNode]:
+        changed = False
+        children: list[yschema.DNode] = []
+        for node in parent.children:
+            if not is_mapped_config(node):
+                if owner is not None and isinstance(parent, yschema.DList) and node.gname in parent.key_gnames:
+                    raise ValueError("Cannot ignore key {node.name} of mapped list {path}")
+                changed = True
+                continue
+            node_path = append_service_specification_id(path, node.name)
+            roots = [e for e in node.exts if e.namespace == _TMF_YANG_MAP_NS and e.name in ["cfs-service", "rfs-service"]]
+            if roots:
+                if not (isinstance(node, yschema.DContainer) or isinstance(node, yschema.DList)):
+                    raise ValueError("TMF service root {node_path} must be a container or list")
+                if owner is not None:
+                    raise ValueError("Overlapping TMF service roots {owner} and {node_path}")
+                if len(roots) > 1 or node_path in services:
+                    raise ValueError("Multiple TMF service roots at {node_path}")
+            if isinstance(node, yschema.DNodeInner):
+                descendants = walk(node, node_path, node_path if roots else owner)
+                if descendants is not None:
+                    projected = _with_children(node, descendants)
+                    changed = True
+                else:
+                    projected = node
+                if roots:
+                    name = roots[0].arg
+                    if name is None or name == "":
+                        raise ValueError("Missing TMF service name at {node_path}")
+                    category = "CFS" if roots[0].name == "cfs-service" else "RFS"
+                    services[node_path] = ServiceMapping(name!, category, projected)
+                children.append(projected)
+            else:
+                children.append(node)
+        return children if changed else None
+
+    children = walk(top_schema, "", None)
+    if children is not None:
+        schema = yschema.DRoot(children, identities=top_schema.identities, module_metadata=top_schema.module_metadata)
+        return (schema=schema, services=services)
+    return (schema=top_schema, services=services)
+
+def services_from_schema(top_schema: yschema.DRoot) -> dict[str, ServiceMapping]:
+    return mapping_schema(top_schema).services
+
+def yang_type_to_tmf_type(yt: str) -> str:
+    if yt == "boolean":
+        return "boolean"
+    elif yt == "empty":
+        return "boolean"
+    elif yt in ["string", "enumeration", "identityref", "leafref", "instance-identifier", "binary", "bits", "union"]:
+        return "string"
+    elif yt in ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"]:
+        return "integer"
+    elif yt == "decimal64":
+        return "number"
+    raise ValueError("Unsupported YANG type: %s" % yt)
+
+def _leaf_value_tmf_type(v: value) -> str:
+    if isinstance(v, bool) or isinstance(v, ygdata.Present):
+        return "boolean"
+    elif isinstance(v, str) or isinstance(v, bytes):
+        return "string"
+    elif isinstance(v, Identityref):
+        return "string"
+    elif isinstance(v, PartialIdentityref):
+        return "string"
+    elif isinstance(v, int):
+        return "integer"
+    elif isinstance(v, u64):
+        return "integer"
+    elif isinstance(v, float) or isinstance(v, Decimal):
+        return "number"
+    elif isinstance(v, list):
+        return "string"
+    raise ValueError("Unsupported gdata leaf value: {type(v)}")
+
+def gdata_type_to_tmf_type(node: ygdata.Node) -> str:
+    if isinstance(node, ygdata.Leaf):
+        return _leaf_value_tmf_type(node.val)
+    elif isinstance(node, ygdata.LeafList):
+        entries = node.entries
+        elem = _leaf_value_tmf_type(entries[0].val) if len(entries) > 0 else "string"
+        return "{elem}Array"
+    raise ValueError("Unsupported gdata node for TMF type: {type(node)}")
+
+def json_type_and_yang_type_match(jt: ?str, yt: ?str) -> bool:
+    if jt == "boolean" and yt in ["boolean", "empty"]:
+        return True
+    elif jt == "string" and yt in ["string", "enumeration", "identityref", "leafref", "instance-identifier", "binary", "bits", "union"]:
+        return True
+    elif jt == "integer" and yt in ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"]:
+        return True
+    elif jt == "number" and yt == "decimal64":
+        return True
+    return False
+
+def _test_gdata_type_to_tmf_type():
+    # A single leaf maps to its scalar TMF type.
+    testing.assertEqual("boolean", gdata_type_to_tmf_type(ygdata.Leaf(True)), "bool leaf -> boolean")
+    testing.assertEqual("string", gdata_type_to_tmf_type(ygdata.Leaf("x")), "str leaf -> string")
+    testing.assertEqual("integer", gdata_type_to_tmf_type(ygdata.Leaf(5)), "int leaf -> integer")
+    testing.assertEqual("number", gdata_type_to_tmf_type(ygdata.Leaf(5.5)), "float leaf -> number")
+
+    # A YANG bits leaf value is a list[str] of canonical bit names. Only a Leaf
+    # holds a list value, so it is unambiguously bits and maps to TMF "string".
+    bits = ["a", "c"]
+    testing.assertEqual("string", gdata_type_to_tmf_type(ygdata.Leaf(bits)), "bits leaf -> string")
+
+    # A leaf-list maps to the "<elem>Array" form, typed from its entries.
+    entries: list[ygdata.LeafListEntry] = [ygdata.LeafListEntryMerge(5), ygdata.LeafListEntryMerge(7)]
+    testing.assertEqual("integerArray", gdata_type_to_tmf_type(ygdata.LeafList(entries)), "int leaf-list -> integerArray")
+
+    # An empty leaf-list must not crash while indexing its first entry.
+    no_entries: list[ygdata.LeafListEntry] = []
+    testing.assertEqual("stringArray", gdata_type_to_tmf_type(ygdata.LeafList(no_entries)), "empty leaf-list -> stringArray (no crash)")
+
+def _test_mapping_roots():
+    schema = yang.compile([tmf_yang.ietf_yang_tmf_map, r"""module services {
+        yang-version 1.1;
+        namespace "urn:services";
+        prefix svc;
+        import ietf-yang-tmf-map { prefix map; }
+
+        container network {
+            container customer { map:cfs-service "Customer"; }
+            list port {
+                key "id";
+                map:rfs-service "Port";
+                leaf id { type string; }
+                container private {
+                    map:ignore;
+                    container nested { map:cfs-service "Hidden"; }
+                }
+            }
+            container excluded { map:ignore; map:rfs-service "Excluded"; }
+            container counters { config false; map:rfs-service "Counters"; }
+            container equipment { map:resource "Equipment"; }
+        }
+    }"""])
+    roots = services_from_schema(schema)
+    testing.assertEqual(sorted(roots.keys()), ["/network/customer", "/network/port"])
+    testing.assertEqual(roots["/network/port"].name, "Port")
+
+def _test_invalid_mapping_roots():
+    for body in [
+        r'container a { tmf:cfs-service "A"; container b { container c { tmf:rfs-service "C"; } } }',
+        r'container a { tmf:rfs-service "A"; list b { key id; tmf:cfs-service "B"; leaf id { type string; } } }',
+        r'container a { tmf:cfs-service "A"; container b { tmf:cfs-service "B"; } }',
+        r'container a { tmf:cfs-service "A"; tmf:rfs-service "A"; }',
+        r'container a { tmf:rfs-service "A"; tmf:rfs-service "B"; }',
+        r'leaf a { type string; tmf:cfs-service "A"; }',
+        r'list a { key id; tmf:rfs-service "A"; leaf id { type string; tmf:ignore; } }'
+    ]:
+        schema = yang.compile([tmf_yang.ietf_yang_tmf_map, r"""module services {
+            yang-version 1.1;
+            namespace "urn:services";
+            prefix svc;
+            import ietf-yang-tmf-map { prefix tmf; }
+        """ + body + r"}"])
+        try:
+            services_from_schema(schema)
+        except ValueError as e:
+            testing.assertEqual("/a" in str(e), True)
+            continue
+        testing.error("Accepted invalid mapping: {body}")

@@ -316,66 +316,60 @@ def from_characteristic(root: yschema.DRoot, data: list[Characteristic], feature
     normalized_root_path = root_path if root_path is not None else []
     return ydata.from_data(root, FeatureYangData(normalized_path_id, data, normalized_features), type_narrower, loose, normalized_root_path)
 
+def _service_instance(layer_config: ygdata.Node, top_schema: yschema.DRoot, segments: list[str]) -> ?ygdata.Node:
+    config = layer_config
+    schema = top_schema
+    for segment in segments:
+        parsed = _parse_xpath_segment(segment)
+        # TODO: include namespace qualifier in service id path (like in JSON, module name)
+        schema = schema.get(parsed.name)
+        child = config.children.get(schema.gname)
+        if isinstance(child, ygdata.List):
+            entry = None
+            for element in child.elements.values():
+                if _list_entry_matches_xpath_keys(element, child.keys, parsed.key_values):
+                    entry = element
+                    break
+            if entry is not None:
+                config = entry
+            else:
+                return None
+        elif isinstance(child, ygdata.Container):
+            config = child
+        else:
+            return None
+    return config
+
 def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, service_id: ?str = None) -> ?value:
-    multiple = service_id is None
-    requested_service_id = service_id
     services_json = []
     tmf_spec = cfs.services_from_schema(top_schema)
-
     services = layer_config.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
         for s in services.elements.values():
-            schema = top_schema
             sid = get_child_str(s, _q("id"))
-            if not multiple and requested_service_id != sid:
+            if service_id is not None and service_id != sid:
                 continue
-            sid_segments = _split_xpath_segments(sid)
-            spec_id = cfs.service_specification_id_from_path([_parse_xpath_segment(segment).name for segment in sid_segments])
+            segments = _split_xpath_segments(sid)
+            spec_id = cfs.service_specification_id_from_path([_parse_xpath_segment(segment).name for segment in segments])
             if spec_id not in tmf_spec:
                 raise ValueError("Invalid service id {sid}: {spec_id} is not a service specification")
-            service = Service.from_gdata(s)
-            config = layer_config
-            # Embedded supporting services store characteristic metadata only.
-            # Resolve values from the actual service ancestors on this path.
-            ancestors: dict[str, ygdata.Node] = {}
-            ancestor_id = ""
-            for path_element in sid_segments[:-1]:
-                ancestor_id = _append_xpath_segment(ancestor_id, path_element)
-                parsed = _parse_xpath_segment(path_element)
-                # TODO: include namespace qualifier in service id path (like in JSON, module name)
-                schema = schema.get(parsed.name)
-                if len(parsed.key_values) > 0:
-                    config = config.children[schema.gname]
-                    entry = None
-                    if isinstance(config, ygdata.List):
-                        for element in config.elements.values():
-                            if _list_entry_matches_xpath_keys(element, config.keys, parsed.key_values):
-                                entry = element
-                                break
-                    if entry is not None:
-                        config = entry
-                else:
-                    config = config.children[schema.gname]
-                if cfs.is_tmf_cfs_service(schema) and isinstance(config, ygdata.Container):
-                    ancestors[ancestor_id] = config
-
-            last_path_element = sid_segments[-1]
-            last_parsed = _parse_xpath_segment(last_path_element)
-            schema = schema.get(last_parsed.name)
-            config = config.children[schema.gname]
-            if isinstance(config, ygdata.List):
-                for element in config.elements.values():
-                    if not _list_entry_matches_xpath_keys(element, config.keys, last_parsed.key_values):
-                        continue
-                    add_leaf_properties_to_service_characteristics(element, service)
-                    _populate_supporting_services(service.supportingService, ancestors)
-                    _normalize_service_hrefs(service)
-                    if not multiple:
-                        return service.to_json()
-                    services_json.append(service.to_json())
-                    break
-
-    if multiple:
+            instance = _service_instance(layer_config, top_schema, segments)
+            if instance is not None:
+                service = Service.from_gdata(s)
+                add_leaf_properties_to_service_characteristics(instance, service)
+                for ref in service.supportingService:
+                    target = services.get_opt_list_entry(ygdata.key_str_part(ref.id!))
+                    if target is not None:
+                        if ref.name is None:
+                            ref.name = get_opt_child_str(target, _q("name"))
+                        target_type = get_opt_child_str(target, _q("type"))
+                        if target_type is not None:
+                            ref.referredType = target_type
+                _normalize_service_hrefs(service)
+                if service_id is not None:
+                    return service.to_json()
+                services_json.append(service.to_json())
+    if service_id is None:
         return services_json
 
 def get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, service_id: str) -> ?dict[str, ?value]:
@@ -391,20 +385,6 @@ def get_service_list_json(layer_config: ygdata.Node, top_schema: yschema.DRoot) 
             return _compact_tmf_json_list(services)
     return []
 
-def get_service_specification_id(s: ?object) -> str:
-    if isinstance(s, Service):
-        s_spec = s.serviceSpecification
-        if s_spec is not None:
-            s_spec_id = s_spec.id
-            if s_spec_id is not None:
-                return s_spec_id
-    elif isinstance(s, ServiceRefOrValue):
-        s_spec = s.serviceSpecification
-        if s_spec is not None:
-            s_spec_id = s_spec.id
-            if s_spec_id is not None:
-                return s_spec_id
-    raise ValueError("Service specification ID not found in Service(RefOrValue)")
 
 def _normalize_service_hrefs(service: ?object) -> None:
     if isinstance(service, Service):
@@ -413,16 +393,12 @@ def _normalize_service_hrefs(service: ?object) -> None:
             service.href = _service_href(sid)
         for relationship in service.serviceRelationship:
             _normalize_service_hrefs(relationship.service)
-        for supporting_service in service.supportingService:
-            _normalize_service_hrefs(supporting_service)
     elif isinstance(service, ServiceRefOrValue):
         sid = service.id
         if sid is not None:
             service.href = _service_href(sid)
         for relationship in service.serviceRelationship:
             _normalize_service_hrefs(relationship.service)
-        for supporting_service in service.supportingService:
-            _normalize_service_hrefs(supporting_service)
 
 def get_key_values(gd: ygdata.Node, schema: yschema.DNode) -> dict[str, str]:
     if isinstance(schema, yschema.DList):
@@ -447,92 +423,95 @@ def get_key_value(gd: ygdata.Node, schema: yschema.DNode) -> str:
         return key_values[schema.key[0]]
     raise NotImplementedError("Expected DList schema for service specification")
 
-def add_key_properties_to_service(service: ?object, gd: ygdata.Node, schema: yschema.DNode, aggregate_tmf_id: str) -> str:
-    if isinstance(service, Service):
-        tmf_id = _xpath_segment_for_list_entry(schema, gd)
-        aggregate_tmf_id = _append_xpath_segment(aggregate_tmf_id, tmf_id)
-        service.id = aggregate_tmf_id
-        service.name = get_key_value(gd, schema)
-        service.href = _service_href(aggregate_tmf_id)
-        return aggregate_tmf_id
-    if isinstance(service, ServiceRefOrValue):
-        tmf_id = _xpath_segment_for_list_entry(schema, gd)
-        aggregate_tmf_id = _append_xpath_segment(aggregate_tmf_id, tmf_id)
-        service.id = aggregate_tmf_id
-        service.name = get_key_value(gd, schema)
-        service.href = _service_href(aggregate_tmf_id)
-        return aggregate_tmf_id
-    raise ValueError("Unsupported service type for adding key properties")
+def _supporting_keys(refs: list[ServiceRefOrValue], path: list[str]) -> dict[str, str]:
+    # The ID of a supporting service also identifies all its ancestor lists.
+    keys = None
+    for ref in refs:
+        segments = _split_xpath_segments(ref.id!)
+        if len(segments) < len(path):
+            continue
+        prefix = [_parse_xpath_segment(s) for s in segments[:len(path)]]
+        if [p.name for p in prefix] == path:
+            candidate = prefix[-1].key_values
+            if keys is not None and keys != candidate:
+                raise ValueError("Ambiguous supporting service for {cfs.service_specification_id_from_path(path)}")
+            keys = candidate
+    if keys is not None:
+        return keys
+    raise ValueError("Missing supporting service for {cfs.service_specification_id_from_path(path)}")
 
-def find_supporting_service_by_path(service: ?object, path: str) -> ?ServiceRefOrValue:
-    if isinstance(service, Service):
-        for ss in service.supportingService:
-            if get_service_specification_id(ss) == path:
-                return ss
-            return find_supporting_service_by_path(ss, path)
-    elif isinstance(service, ServiceRefOrValue):
-        current_service_ss = service.supportingService
-        for ss in current_service_ss:
-            if get_service_specification_id(ss) == path:
-                return ss
-            return find_supporting_service_by_path(ss, path)
+def _service_config(service: Service, top_schema: yschema.DRoot) -> (ygdata.Node, str):
+    """Build the service's configuration, including only keys for ancestor lists."""
+    path = cfs.split_service_specification_id(service.serviceSpecification.id)
+    schema = top_schema
+    root_path = []
+    config = ygdata.Container()
+    parent = config
+    sid = ""
+    for i, name in enumerate(path):
+        schema = schema.get(name)
+        root_path.append("{schema.module}:{schema.name}")
+        if i == len(path) - 1:
+            entry = from_characteristic(top_schema, service.serviceCharacteristic, service.feature, root_path=root_path)
+            service.name = get_key_value(entry, schema) if isinstance(schema, yschema.DList) else name
+        elif isinstance(schema, yschema.DContainer):
+            entry = ygdata.Container(presence=schema.presence, ns=schema.namespace, module=schema.module)
+        elif isinstance(schema, yschema.DList):
+            keys = _supporting_keys(service.supportingService, path[:i+1])
+            if set(keys.keys()) != set(schema.key):
+                raise ValueError("Invalid supporting service keys for {name}")
+            entry = yjson.from_json(top_schema, keys, loose=True, root_path=root_path)
+        else:
+            raise ValueError("Expected a container or list in service path at {name}")
+        if isinstance(schema, yschema.DList):
+            parent.children[schema.gname] = ydata.list_node(schema, [entry], ns=schema.namespace, module=schema.module)
+            sid = _append_xpath_segment(sid, _xpath_segment_for_list_entry(schema, entry))
+        else:
+            parent.children[schema.gname] = entry
+            sid = _append_xpath_segment(sid, name)
+        parent = entry
+    service.id = sid
+    service.href = _service_href(sid)
+    return config, sid
 
 def json_to_gdata(data: dict[str, ?value], top_schema: yschema.DRoot) -> (ygdata.Node, str):
     tmf_spec = cfs.services_from_schema(top_schema)
-    service = Service.from_json(data)
-    if service.serviceSpecification.id not in tmf_spec:
-        raise ValueError("Invalid service specification {service.serviceSpecification.id}")
+    stored: dict[str, Service] = {}
 
-    schema = top_schema
-    root_path = []
-    ret = ygdata.Container()
-    current_node = ret
-    # the node holding the list that current_node is, and the list's name
-    # Where the list for the current path element is, to put its entry in
-    list_parent: ygdata.Node = ret
-    list_name: ?ygdata.Id = None
-    current_path = ""
-    aggregate_tmf_id = ""
+    def create(payload: dict[str, ?value]) -> (ygdata.Node, str):
+        # Create by-value services first so their generated IDs can be used
+        # both as references and as keys on the path to the dependent service.
+        fields = {k: v for k, v in payload.items() if k != "supportingService"}
+        service = Service.from_json(fields)
+        if service.serviceSpecification.id not in tmf_spec:
+            raise ValueError("Invalid service specification {service.serviceSpecification.id}")
+        if service.type == "ServiceRefOrValue":
+            service.type = "Service"
+        supporting_configs: list[ygdata.Node] = []
+        for support in get_list(payload.get("supportingService")):
+            if get_opt_str(support, "@type") == "ServiceRef" or get_opt_obj(support, "serviceSpecification") is None:
+                ref = _service_ref(get_str(support, "id"), get_opt_str(support, "href"),
+                                   get_opt_str(support, "name"), get_opt_str(support, "@referredType"))
+            else:
+                child_config, support_id = create(support)
+                supporting_configs.append(child_config)
+                child = stored[support_id]
+                ref = _service_ref(support_id, child.href, child.name, child.type)
+            service.supportingService.append(ref)
 
-    for path_element in cfs.split_service_specification_id(service.serviceSpecification.id):
-        current_path = cfs.append_service_specification_id(current_path, path_element)
-        schema = schema.get(path_element)
-        root_path.append("{schema.module}:{schema.name}")
-        if isinstance(schema, yschema.DContainer):
-            current_node.children[schema.gname] = ygdata.Container(ns=schema.namespace, module=schema.module)
-            current_node = current_node.children[schema.gname]
-            aggregate_tmf_id = _append_xpath_segment(aggregate_tmf_id, path_element)
-        elif isinstance(schema, yschema.DList):
-            list_parent = current_node
-            list_name = schema.gname
-            current_node.children[schema.gname] = ygdata.List(
-                schema.key_gnames, ns=schema.namespace, module=schema.module)
-            list_parent = current_node
-            list_name = schema.gname
-            current_node = current_node.children[schema.gname]
-        else:
-            raise NotImplementedError("Unexpected schema node {schema.name} in path resolution, expected a container or list")
+        config, sid = _service_config(service, top_schema)
+        for child_config in supporting_configs:
+            config = ygdata.merge(child_config, config)
+        stored[sid] = service
+        return config, sid
 
-        ss = find_supporting_service_by_path(service, current_path)
-        if ss is not None:
-            gd = from_characteristic(top_schema, ss.serviceCharacteristic, ss.feature, root_path=root_path)
-            if gd is not None:
-                if isinstance(current_node, ygdata.List) and list_name is not None:
-                    list_parent.children[list_name] = current_node.like([gd])
-                aggregate_tmf_id = add_key_properties_to_service(ss, gd, schema, aggregate_tmf_id)
-                current_node = gd
-
-    gd = from_characteristic(top_schema, service.serviceCharacteristic, service.feature, root_path=root_path)
-    if isinstance(current_node, ygdata.List) and list_name is not None:
-        list_parent.children[list_name] = current_node.like([gd])
-
-    aggregate_tmf_id = add_key_properties_to_service(service, gd, schema, aggregate_tmf_id)
-    ret.children[_q("tmf-store")] = ygdata.Container({
-            _q("tmf640"): ygdata.Container({
-                _q("service"): ygdata.List([_q("id")], [service.to_gdata()])})
-                }, ns="http://stratoweave.org/yang/stratoweave-tmf", module="stratoweave-tmf")
-
-    return (ret, aggregate_tmf_id)
+    config, sid = create(data)
+    config.children[_q("tmf-store")] = ygdata.Container({
+        _q("tmf640"): ygdata.Container({
+            _q("service"): ygdata.List([_q("id")], [s.to_gdata() for s in stored.values()])
+        })
+    }, ns=_NS_TMF, module="stratoweave-tmf")
+    return config, sid
 
 def _value_to_xpath_string(v) -> str:
     if isinstance(v, PartialIdentityref):
@@ -641,13 +620,6 @@ def add_leaf_properties_to_service_characteristics(gd: ygdata.Node, service: Ser
     service.serviceCharacteristic = _response_characteristics(gd, service.serviceCharacteristic)
     service.feature = _response_features(gd, service.feature)
 
-def _populate_supporting_services(services: list[ServiceRefOrValue], ancestors: dict[str, ygdata.Node]) -> None:
-    for service in services:
-        sid = service.id
-        gd = ancestors.get(sid) if sid is not None else None
-        service.serviceCharacteristic = _response_characteristics(gd, service.serviceCharacteristic)
-        service.feature = _response_features(gd, service.feature)
-        _populate_supporting_services(service.supportingService, ancestors)
 
 def get_opt_obj(d: dict[str, ?value], key: str) -> ?dict[str, ?value]:
     v = d.get(key)
@@ -796,6 +768,34 @@ def get_yang_list_elements(yl: ?ygdata.Node) -> list[ygdata.Node]:
     if isinstance(yl, ygdata.List):
         return list(yl.elements.values())
     return []
+
+def _service_ref(sid: str, href: ?str, name: ?str, referred_type: ?str) -> ServiceRefOrValue:
+    if sid == "":
+        raise ValueError("Missing supporting service ID")
+    return ServiceRefOrValue.from_json({
+        "id": sid, "href": href if href is not None else _service_href(sid),
+        "name": name, "@type": "ServiceRef", "@referredType": referred_type
+    })
+
+def _supporting_services_to_gdata(services: list[ServiceRefOrValue]) -> ygdata.List:
+    # Only the ServiceRef grouping belongs on the link to another service.
+    entries: list[ygdata.Node] = []
+    for ref in services:
+        fields = {}
+        add_leafs_to_gdata(fields, [(_q("id"), ref.id, "string")])
+        add_opt_leafs_to_gdata(fields, [
+            (_q("href"), ref.href, "string"),
+            (_q("name"), ref.name, "string"),
+            (_q("type"), "ServiceRef", "string"),
+            (_q("referredType"), ref.referredType, "string"),
+        ])
+        entries.append(ygdata.Container(fields))
+    return ygdata.List([_q("id")], entries)
+
+def _supporting_services_from_gdata(node: ?ygdata.Node) -> list[ServiceRefOrValue]:
+    return [_service_ref(get_child_str(entry, _q("id")), get_opt_child_str(entry, _q("href")),
+                         get_opt_child_str(entry, _q("name")), get_opt_child_str(entry, _q("referredType")))
+            for entry in get_yang_list_elements(node)]
 
 def get_opt_obj_to_json(obj) -> ?dict[str, ?value]:
         o = obj
@@ -964,7 +964,7 @@ class Service(object):
                 get_child_service_specification_ref(gd, _q("serviceSpecification")),
                 get_opt_child_str(gd, _q("state")),
                 list(map(ResourceRef.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingResource"))))),
-                list(map(ServiceRefOrValue.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingService"))))),
+                _supporting_services_from_gdata(gd.children.get(_q("supportingService"))),
                 get_opt_child_str(gd, _q("type")),
             )
         raise ValueError("Unsupported gdata node type")
@@ -1002,7 +1002,7 @@ class Service(object):
         elements[_q("serviceOrderItem")] = ygdata.List([_q("itemId")], [entry.to_gdata() for entry in self.serviceOrderItem])
         elements[_q("serviceRelationship")] = ygdata.List([_q("relationshipType")], [entry.to_gdata() for entry in self.serviceRelationship])
         elements[_q("supportingResource")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingResource])
-        elements[_q("supportingService")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingService])
+        elements[_q("supportingService")] = _supporting_services_to_gdata(self.supportingService)
 
         return ygdata.Container(elements)
 
@@ -2023,7 +2023,7 @@ class ServiceRefOrValue(object):
                 get_child_service_specification_ref(gd, _q("serviceSpecification")),
                 get_opt_child_str(gd, _q("state")),
                 list(map(ResourceRef.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingResource"))))),
-                list(map(ServiceRefOrValue.from_gdata, get_yang_list_elements(gd.children.get(_q("supportingService"))))),
+                _supporting_services_from_gdata(gd.children.get(_q("supportingService"))),
                 get_opt_child_str(gd, _q("type")),
                 get_opt_child_str(gd, _q("referredType")),
             )
@@ -2063,7 +2063,7 @@ class ServiceRefOrValue(object):
         elements[_q("serviceOrderItem")] = ygdata.List([_q("itemId")], [entry.to_gdata() for entry in self.serviceOrderItem])
         elements[_q("serviceRelationship")] = ygdata.List([_q("relationshipType")], [entry.to_gdata() for entry in self.serviceRelationship])
         elements[_q("supportingResource")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingResource])
-        elements[_q("supportingService")] = ygdata.List([_q("id")], [entry.to_gdata() for entry in self.supportingService])
+        elements[_q("supportingService")] = _supporting_services_to_gdata(self.supportingService)
 
         return ygdata.Container(elements)
 
@@ -2754,7 +2754,7 @@ def _test_json_to_gdata_edge_device_access_interface():
             s.children.pop(_q("startDate"))
     return gd.prsrc()
 
-def _test_json_to_gdata_edge_device_access_interface_vlan():
+def _edge_device_vlan_create() -> (yschema.DRoot, dict[str, ?value]):
     json_data = {
         "serviceCharacteristic": [
             {
@@ -2840,7 +2840,10 @@ def _test_json_to_gdata_edge_device_access_interface_vlan():
         }
     }
 }"""
-    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
+    return yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema]), json_data
+
+def _test_json_to_gdata_edge_device_access_interface_vlan():
+    top_schema, json_data = _edge_device_vlan_create()
     gd, _ = json_to_gdata(json_data, top_schema)
     services = gd.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
     if isinstance(services, ygdata.List):
@@ -2849,187 +2852,105 @@ def _test_json_to_gdata_edge_device_access_interface_vlan():
             s.children.pop(_q("startDate"))
     return gd.prsrc()
 
+def _test_supporting_service_instances():
+    schema, body = _edge_device_vlan_create()
+    edit, sid = json_to_gdata(body, schema)
+    device = "/edge-device[device-name='AM-CORE-1']"
+    interface = "{device}/access-interface[interface-name='GigabitEthernet0/1']"
+    vlan = "{interface}/vlan[vlan-id='100']"
+    testing.assertEqual(sid, vlan)
+    config = ygdata.patch(ygdata.Container(), edit)!
+    items = get_service_list_json(config, schema)
+    testing.assertEqual(len(items), 3)
+    by_id = {get_str(item, "id"): item for item in items}
+    for service_id in [vlan, interface, device]:
+        item = by_id[service_id]
+        testing.assertEqual(get_str(item, "@type"), "Service")
+        testing.assertEqual(get_str(item, "href"), _service_href(service_id))
+        testing.assertEqual(test_swagger.encode_resource(get_service_json(config, schema, service_id)), std.json.encode(item))
+    for owner, target in [(vlan, interface), (interface, device)]:
+        refs = get_list(by_id[owner].get("supportingService"))
+        testing.assertEqual(len(refs), 1)
+        testing.assertEqual(get_str(refs[0], "id"), target)
+        testing.assertEqual(get_str(refs[0], "href"), _service_href(target))
+        testing.assertEqual(get_str(refs[0], "name"), get_str(by_id[target], "name"))
+        testing.assertEqual(get_str(refs[0], "@type"), "ServiceRef")
+        testing.assertEqual("serviceCharacteristic" in refs[0], False)
+        testing.assertEqual("serviceSpecification" in refs[0], False)
+        testing.assertEqual("supportingService" in refs[0], False)
+    testing.assertEqual("supportingService" in by_id[device], False)
+    chars = get_list(by_id[interface].get("serviceCharacteristic"))
+    testing.assertEqual(get_opt_int(chars[1], "value"), 1000)
+
+    # A second VLAN can reuse the interface by reference without writing
+    # either supporting service's metadata again.
+    body["supportingService"] = by_id[vlan]["supportingService"]
+    get_list(body["serviceCharacteristic"])[0]["value"] = 101
+    second, second_id = json_to_gdata(body, schema)
+    testing.assertEqual(second_id, "{interface}/vlan[vlan-id='101']")
+    stored = second.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
+    testing.assertEqual([get_child_str(s, _q("id")) for s in get_yang_list_elements(stored)], [second_id])
+    updated = ygdata.patch(config, second)!
+    testing.assertEqual(len(get_service_list_json(updated, schema)), 4)
+    testing.assertEqual(test_swagger.encode_resource(get_service_json(updated, schema, interface)), std.json.encode(by_id[interface]))
+
+def _test_mixed_supporting_services():
+    schema = _netinfra_router_schema()
+    existing, existing_id = json_to_gdata(_swagger_create_request(), schema)
+    body = std.json.decode(r"""{
+        "serviceSpecification": {"id": "/netinfra/router"},
+        "serviceCharacteristic": [{"id":"name","name":"name","valueType":"string","value":"primary"}],
+        "supportingService": [
+            {"id":"/netinfra/router[name='ams-core-1']"},
+            {
+                "serviceSpecification": {"id": "/netinfra/router"},
+                "serviceCharacteristic": [{"id":"name","name":"name","valueType":"string","value":"backup"}],
+                "description": "Backup router",
+                "isServiceEnabled": false,
+                "@type": "RouterService"
+            }
+        ]
+    }""")
+    edit, sid = json_to_gdata(body, schema)
+    backup_id = "/netinfra/router[name='backup']"
+    stored = edit.children[_q("tmf-store")].children[_q("tmf640")].children[_q("service")]
+    entries = {get_child_str(s, _q("id")): s for s in get_yang_list_elements(stored)}
+    testing.assertEqual(len(entries), 2)
+    links = entries[sid].children[_q("supportingService")]
+    if isinstance(links, ygdata.List):
+        testing.assertEqual(links.keys, [_q("id")])
+        refs = links.entries()
+        testing.assertEqual([get_child_str(ref, _q("id")) for ref in refs], [existing_id, backup_id])
+        testing.assertEqual(get_child_str(refs[0], _q("href")), _service_href(existing_id))
+        testing.assertEqual(get_child_str(refs[1], _q("name")), "backup")
+        testing.assertEqual(get_child_str(refs[1], _q("type")), "ServiceRef")
+        testing.assertEqual(get_child_str(refs[1], _q("referredType")), "RouterService")
+        testing.assertEqual(set([k.name for k in refs[1].children]), set(["id", "href", "name", "type", "referredType"]))
+    else:
+        testing.error("Expected supportingService to be a keyed list of ServiceRef entries")
+    config = ygdata.patch(existing, edit)!
+    testing.assertEqual(len(get_service_list_json(config, schema)), 3)
+    backup = get_service_json(config, schema, backup_id)!
+    testing.assertEqual(get_str(backup, "description"), "Backup router")
+    testing.assertEqual(get_bool(backup, "isServiceEnabled"), False)
+    testing.assertEqual(get_str(backup, "@type"), "RouterService")
+    refs_json = get_list(get_service_json(config, schema, sid)!.get("supportingService"))
+    testing.assertEqual(get_str(refs_json[1], "@referredType"), "RouterService")
+    testing.assertEqual("description" in refs_json[1], False)
+
 def _test_get_json_edge_device_access_interface_vlan():
     return _payload_get_json_edge_device_access_interface_vlan()
 
 def _payload_get_json_edge_device_access_interface_vlan():
-    yang_schema = r"""module edge {
-  namespace "http://example.com/edge";
-  prefix edge;
-  import ietf-yang-tmf-map {
-    prefix tmf;
-  }
-
-    list edge-device {
-        key "device-name";
-        tmf:cfs-service "Edge Device";
-        leaf device-name {
-            type string;
-            description "Name of the edge device";
-        }
-        list access-interface {
-            key "interface-name";
-            tmf:cfs-service "Access Interface";
-            leaf interface-name {
-                type string;
-                description "Name of the access interface";
-            }
-            leaf speed {
-                type int32;
-                description "Speed of the interface in Mbps";
-            }
-            list vlan {
-                key "vlan-id";
-                tmf:cfs-service "VLAN";
-                leaf vlan-id {
-                    type uint16;
-                    description "VLAN Identifier";
-                }
-            }
-        }
-    }
-}"""
-    top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
-    layer_config = ygdata.Container({
-        ygdata.Id("http://example.com/edge", "edge-device"): ygdata.List(
-            [ygdata.Id("http://example.com/edge", "device-name")],
-            ns='http://example.com/edge', module='edge', elements=[
-                ygdata.Container({
-                    ygdata.Id("http://example.com/edge", "device-name"): ygdata.Leaf('AM-CORE-1'),
-                    ygdata.Id("http://example.com/edge", "access-interface"): ygdata.List(
-                        [ygdata.Id("http://example.com/edge", "interface-name")],
-                        ns='http://example.com/edge', module='edge', elements=[
-                            ygdata.Container({
-                                ygdata.Id("http://example.com/edge", "interface-name"): ygdata.Leaf('GigabitEthernet0/1'),
-                                ygdata.Id("http://example.com/edge", "speed"): ygdata.Leaf(1000),
-                                ygdata.Id("http://example.com/edge", "vlan"): ygdata.List(
-                                    [ygdata.Id("http://example.com/edge", "vlan-id")],
-                                    ns='http://example.com/edge', module='edge', elements=[
-                                        ygdata.Container({
-                                            ygdata.Id("http://example.com/edge", "vlan-id"): ygdata.Leaf(100)
-                                        })
-                                    ])
-                            })
-                        ])
-                })
-            ]),
-        _q("tmf-store"): ygdata.Container({
-            _q("tmf640"): ygdata.Container({
-                _q("service"): ygdata.List(
-                    [_q("id")], elements=[
-                        ygdata.Container({
-                            _q("id"): ygdata.Leaf("/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']/vlan[vlan-id='100']"),
-                            _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']/vlan[vlan-id='100']"),
-                            _q("hasStarted"): ygdata.Leaf(True),
-                            _q("isBundle"): ygdata.Leaf(False),
-                            _q("isServiceEnabled"): ygdata.Leaf(True),
-                            _q("isStateful"): ygdata.Leaf(False),
-                            _q("name"): ygdata.Leaf('100'),
-                            _q("serviceDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
-                            _q("startDate"): ygdata.Leaf('2024-06-01T12:00:00Z'),
-                            _q("startMode"): ygdata.Leaf('1'),
-                            _q("state"): ygdata.Leaf('active'),
-                            _q("type"): ygdata.Leaf('Service'),
-                            _q("feature"): ygdata.List([_q("id")]),
-                            _q("note"): ygdata.List([_q("id")]),
-                            _q("place"): ygdata.List([_q("id")]),
-                            _q("relatedEntity"): ygdata.List([_q("id")]),
-                            _q("relatedParty"): ygdata.List([_q("id")]),
-                            _q("serviceCharacteristic"): ygdata.List(
-                                [_q("name")], elements=[
-                                    ygdata.Container({
-                                        _q("id"): ygdata.Leaf('vlan-id'),
-                                        _q("name"): ygdata.Leaf('vlan-id'),
-                                        _q("type"): ygdata.Leaf('Characteristic'),
-                                        _q("characteristicRelationship"): ygdata.List([_q("id")])
-                                    })
-                                ]),
-                            _q("serviceOrderItem"): ygdata.List([_q("id")]),
-                            _q("serviceRelationship"): ygdata.List([_q("id")]),
-                            _q("serviceSpecification"): ygdata.Container({
-                                _q("id"): ygdata.Leaf('/edge-device/access-interface/vlan'),
-                                _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
-                                _q("referredType"): ygdata.Leaf('ServiceSpecification')
-                            }),
-                            _q("supportingResource"): ygdata.List([_q("id")]),
-                            _q("supportingService"): ygdata.List(
-                                [_q("id")], elements=[
-                                    ygdata.Container({
-                                        _q("id"): ygdata.Leaf("/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']"),
-                                        _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']"),
-                                        _q("name"): ygdata.Leaf('GigabitEthernet0/1'),
-                                        _q("type"): ygdata.Leaf('ServiceRefOrValue'),
-                                        _q("serviceSpecification"): ygdata.Container({
-                                            _q("id"): ygdata.Leaf('/edge-device/access-interface'),
-                                            _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
-                                            _q("referredType"): ygdata.Leaf('ServiceSpecification')
-                                        }),
-                                        _q("feature"): ygdata.List([_q("id")]),
-                                        _q("note"): ygdata.List([_q("id")]),
-                                        _q("place"): ygdata.List([_q("id")]),
-                                        _q("relatedEntity"): ygdata.List([_q("id")]),
-                                        _q("relatedParty"): ygdata.List([_q("id")]),
-                                        _q("serviceCharacteristic"): ygdata.List(
-                                            [_q("name")], elements=[
-                                                ygdata.Container({
-                                                    _q("id"): ygdata.Leaf('interface-name'),
-                                                    _q("name"): ygdata.Leaf('interface-name'),
-                                                    _q("type"): ygdata.Leaf('Characteristic'),
-                                                    _q("characteristicRelationship"): ygdata.List([_q("id")])
-                                                }),
-                                                ygdata.Container({
-                                                    _q("id"): ygdata.Leaf('speed'),
-                                                    _q("name"): ygdata.Leaf('speed'),
-                                                    _q("type"): ygdata.Leaf('Characteristic'),
-                                                    _q("characteristicRelationship"): ygdata.List([_q("id")])
-                                                })
-                                            ]),
-                                        _q("serviceOrderItem"): ygdata.List([_q("itemId")]),
-                                        _q("serviceRelationship"): ygdata.List([_q("id")]),
-                                        _q("supportingResource"): ygdata.List([_q("id")]),
-                                        _q("supportingService"): ygdata.List(
-                                            [_q("id")], elements=[
-                                                ygdata.Container({
-                                                    _q("id"): ygdata.Leaf("/edge-device[device-name='AM-CORE-1']"),
-                                                    _q("href"): ygdata.Leaf("/tmf-api/ServiceActivationAndConfiguration/v4/service/edge-device[device-name='AM-CORE-1']"),
-                                                    _q("name"): ygdata.Leaf('AM-CORE-1'),
-                                                    _q("type"): ygdata.Leaf('ServiceRefOrValue'),
-                                                    _q("serviceSpecification"): ygdata.Container({
-                                                        _q("id"): ygdata.Leaf('/edge-device'),
-                                                        _q("type"): ygdata.Leaf('ServiceSpecificationRef'),
-                                                        _q("referredType"): ygdata.Leaf('ServiceSpecification')
-                                                    }),
-                                                    _q("feature"): ygdata.List([_q("id")]),
-                                                    _q("note"): ygdata.List([_q("id")]),
-                                                    _q("place"): ygdata.List([_q("id")]),
-                                                    _q("relatedEntity"): ygdata.List([_q("id")]),
-                                                    _q("relatedParty"): ygdata.List([_q("id")]),
-                                                    _q("serviceCharacteristic"): ygdata.List(
-                                                        [_q("name")], elements=[
-                                                            ygdata.Container({
-                                                                _q("id"): ygdata.Leaf('device-name'),
-                                                                _q("name"): ygdata.Leaf('device-name'),
-                                                                _q("type"): ygdata.Leaf('Characteristic'),
-                                                                _q("characteristicRelationship"): ygdata.List([_q("id")])
-                                                            })
-                                                        ]),
-                                                    _q("serviceOrderItem"): ygdata.List([_q("itemId")]),
-                                                    _q("serviceRelationship"): ygdata.List([_q("id")]),
-                                                    _q("supportingResource"): ygdata.List([_q("id")]),
-                                                    _q("supportingService"): ygdata.List([_q("id")])
-                                                })
-                                            ])
-                                    })
-                                ])
-                        })
-                    ])
-            }, ns=_NS_TMF, module='stratoweave-tmf')
-        })
-    })
-    data = get_service_list_json(layer_config, top_schema)
-    testing.assertEqual(len(data), 1)
-    item = get_service_json(layer_config, top_schema, get_str(data[0], "id"))
-    testing.assertEqual(test_swagger.encode_resource(item), std.json.encode(data[0]))
+    schema, body = _edge_device_vlan_create()
+    interface = get_list(body["supportingService"])[0]
+    device = get_list(interface["supportingService"])[0]
+    for service in [body, interface, device]:
+        service["serviceDate"] = "2024-06-01T12:00:00Z"
+        service["startDate"] = "2024-06-01T12:00:00Z"
+    config, _ = json_to_gdata(body, schema)
+    data = get_service_list_json(config, schema)
+    testing.assertEqual(len(data), 3)
     return std.json.encode_list(data, pretty=True)
 
 def _test_json_to_gdata_compound_router_key():
@@ -3144,22 +3065,17 @@ def _test_empty_container_features_roundtrip():
         testing.assertEqual("featureCharacteristic" in feature, False)
     testing.assertEqual(test_swagger.encode_resource(get_service_json(config, schema, sid)), std.json.encode(items[0]))
 
-def _test_supporting_service_characteristic_values():
-    sid = "/device[name='router']"
-    fields = [{"id": name, "name": name} for name in ["active", "count", "tags", "absent"]]
-    parent = ServiceRefOrValue.from_json({"id": sid, "serviceCharacteristic": fields})
-    other = ServiceRefOrValue.from_json({"id": "/device[name='other']", "serviceCharacteristic": fields})
+def _test_response_characteristic_values():
+    fields = [Characteristic.from_json({"id": name, "name": name}) for name in ["active", "count", "tags", "absent"]]
     entries: list[ygdata.LeafListEntry] = []
     config = ygdata.Container({
         _q("active"): ygdata.Leaf(False),
         _q("count"): ygdata.Leaf(0),
         _q("tags"): ygdata.LeafList(entries)
     })
-    _populate_supporting_services([parent, other], {sid: config})
-    values = get_list(_compact_tmf_json_object(parent.to_json()).get("serviceCharacteristic"))
-    testing.assertEqual([get_str(c, "name") for c in values], ["active", "count", "tags"])
-    testing.assertEqual(std.json.encode_list([c["value"] for c in values]), "[false,0,[]]")
-    testing.assertEqual(len(other.serviceCharacteristic), 0)
+    values = _response_characteristics(config, fields)
+    testing.assertEqual([c.name for c in values], ["active", "count", "tags"])
+    testing.assertEqual(std.json.encode_list([c.value for c in values]), "[false,0,[]]")
 
 def _test_json_to_gdata_netinfra_router_nested_features():
     json_data = {

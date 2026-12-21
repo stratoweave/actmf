@@ -1,5 +1,77 @@
 [
     {
+        "id": "/edge-device[device-name='AM-CORE-1']",
+        "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D",
+        "hasStarted": true,
+        "isBundle": false,
+        "isServiceEnabled": true,
+        "isStateful": false,
+        "name": "AM-CORE-1",
+        "serviceDate": "2024-06-01T12:00:00Z",
+        "startDate": "2024-06-01T12:00:00Z",
+        "startMode": "1",
+        "serviceCharacteristic": [
+            {
+                "id": "device-name",
+                "name": "device-name",
+                "valueType": "string",
+                "value": "AM-CORE-1",
+                "@type": "Characteristic"
+            }
+        ],
+        "serviceSpecification": {
+            "id": "/edge-device",
+            "@type": "ServiceSpecificationRef",
+            "@referredType": "ServiceSpecification"
+        },
+        "state": "active",
+        "@type": "Service"
+    },
+    {
+        "id": "/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']",
+        "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D%2Faccess-interface%5Binterface-name%3D%27GigabitEthernet0%2F1%27%5D",
+        "hasStarted": true,
+        "isBundle": false,
+        "isServiceEnabled": true,
+        "isStateful": false,
+        "name": "GigabitEthernet0/1",
+        "serviceDate": "2024-06-01T12:00:00Z",
+        "startDate": "2024-06-01T12:00:00Z",
+        "startMode": "1",
+        "serviceCharacteristic": [
+            {
+                "id": "interface-name",
+                "name": "interface-name",
+                "valueType": "string",
+                "value": "GigabitEthernet0/1",
+                "@type": "Characteristic"
+            },
+            {
+                "id": "speed",
+                "name": "speed",
+                "valueType": "integer",
+                "value": 1000,
+                "@type": "Characteristic"
+            }
+        ],
+        "serviceSpecification": {
+            "id": "/edge-device/access-interface",
+            "@type": "ServiceSpecificationRef",
+            "@referredType": "ServiceSpecification"
+        },
+        "state": "active",
+        "supportingService": [
+            {
+                "id": "/edge-device[device-name='AM-CORE-1']",
+                "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D",
+                "name": "AM-CORE-1",
+                "@type": "ServiceRef",
+                "@referredType": "Service"
+            }
+        ],
+        "@type": "Service"
+    },
+    {
         "id": "/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']/vlan[vlan-id='100']",
         "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D%2Faccess-interface%5Binterface-name%3D%27GigabitEthernet0%2F1%27%5D%2Fvlan%5Bvlan-id%3D%27100%27%5D",
         "hasStarted": true,
@@ -30,51 +102,7 @@
                 "id": "/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']",
                 "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D%2Faccess-interface%5Binterface-name%3D%27GigabitEthernet0%2F1%27%5D",
                 "name": "GigabitEthernet0/1",
-                "serviceCharacteristic": [
-                    {
-                        "id": "interface-name",
-                        "name": "interface-name",
-                        "valueType": "string",
-                        "value": "GigabitEthernet0/1",
-                        "@type": "Characteristic"
-                    },
-                    {
-                        "id": "speed",
-                        "name": "speed",
-                        "valueType": "integer",
-                        "value": 1000,
-                        "@type": "Characteristic"
-                    }
-                ],
-                "serviceSpecification": {
-                    "id": "/edge-device/access-interface",
-                    "@type": "ServiceSpecificationRef",
-                    "@referredType": "ServiceSpecification"
-                },
-                "supportingService": [
-                    {
-                        "id": "/edge-device[device-name='AM-CORE-1']",
-                        "href": "/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D",
-                        "name": "AM-CORE-1",
-                        "serviceCharacteristic": [
-                            {
-                                "id": "device-name",
-                                "name": "device-name",
-                                "valueType": "string",
-                                "value": "AM-CORE-1",
-                                "@type": "Characteristic"
-                            }
-                        ],
-                        "serviceSpecification": {
-                            "id": "/edge-device",
-                            "@type": "ServiceSpecificationRef",
-                            "@referredType": "ServiceSpecification"
-                        },
-                        "@type": "ServiceRefOrValue",
-                        "@referredType": "Service"
-                    }
-                ],
-                "@type": "ServiceRefOrValue",
+                "@type": "ServiceRef",
                 "@referredType": "Service"
             }
         ],

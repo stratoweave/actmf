@@ -891,10 +891,9 @@ swtmf640 = r"""module stratoweave-tmf640 {
        "A list of supporting resources (SupportingResource [*]).Note:
         only Service of type RFS can be associated with Resources";
     }
-    leaf-list supportingService {
-      type leafref {
-        path "../../service/id";
-      }
+    list supportingService {
+      key "id";
+      uses ServiceRef;
       description
        "A list of supporting services (SupportingService [*]). A
         collection of services that support this service (bundling,

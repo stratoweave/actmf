@@ -9,6 +9,9 @@ import yang
 import yang.gdata as ygdata
 import yang.schema as yschema
 
+_CATALOG_LAST_UPDATE = "2025-11-01T00:00:00Z"
+_VALID_FROM = "1970-01-01T00:00:00Z"
+
 
 def _compact_tmf_json(data: ?value) -> ?value:
     if isinstance(data, dict):
@@ -48,7 +51,7 @@ def _get_service_catalog_json(catalog_id: ?str = None) -> ?value:
             id="default",
             href="/tmf-api/serviceCatalogManagement/v4/serviceCatalog/default",
             description="Default Service Catalog",
-            lastUpdate="2025-11-01T00:00:00",
+            lastUpdate=_CATALOG_LAST_UPDATE,
             lifecycleStatus="active",
             name="Default Service Catalog",
             version="2025-11-01",
@@ -63,7 +66,7 @@ def _get_service_catalog_json(catalog_id: ?str = None) -> ?value:
             relatedParty=[],
             validFor=TimePeriod(
                 endDateTime=None,
-                startDateTime="1970-01-01T00:00:00"
+                startDateTime=_VALID_FROM
             ),
             type="ServiceCatalog"
         )
@@ -94,7 +97,7 @@ def _get_service_category_json(top_schema: yschema.DRoot, category_id: ?str = No
         href="/tmf-api/serviceCatalogManagement/v4/serviceCategory/default",
         description="Default Service Category",
         isRoot=True,
-        lastUpdate="2025-11-01T00:00:00",
+        lastUpdate=_CATALOG_LAST_UPDATE,
         lifecycleStatus="active",
         name="Default Service Category",
         parentId=None,
@@ -103,7 +106,7 @@ def _get_service_category_json(top_schema: yschema.DRoot, category_id: ?str = No
         serviceCandidate=[],
         validFor=TimePeriod(
             endDateTime=None,
-            startDateTime="1970-01-01T00:00:00"
+            startDateTime=_VALID_FROM
         ),
         type="ServiceCategory"
     )
@@ -145,7 +148,7 @@ def _get_service_candidate_json(top_schema: yschema.DRoot, candidate_id: ?str = 
             id=k,
             href="/tmf-api/serviceCatalogManagement/v4/serviceCandidate/{std.uri.quote(k, safe='')}",
             description="{v.description} Service Candidate",
-            lastUpdate="2025-11-01T00:00:00",
+            lastUpdate=_CATALOG_LAST_UPDATE,
             lifecycleStatus="active",
             name="{v.name} Service Candidate",
             version="2025-11-01",
@@ -167,7 +170,7 @@ def _get_service_candidate_json(top_schema: yschema.DRoot, candidate_id: ?str = 
             ),
             validFor=TimePeriod(
                 endDateTime=None,
-                startDateTime="1970-01-01T00:00:00"
+                startDateTime=_VALID_FROM
             ),
             type="ServiceCandidate"
         )
@@ -244,7 +247,7 @@ def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: y
             featureSpecCharacteristicValue=[],
             validFor=TimePeriod(
                 endDateTime=None,
-                startDateTime="1970-01-01T00:00:00"
+                startDateTime=_VALID_FROM
             ),
             type="FeatureSpecificationCharacteristic",
             valueSchemaLocation=None
@@ -268,7 +271,7 @@ def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: y
             featureSpecCharacteristicValue=[],
             validFor=TimePeriod(
                 endDateTime=None,
-                startDateTime="1970-01-01T00:00:00"
+                startDateTime=_VALID_FROM
             ),
             type="FeatureSpecificationCharacteristic",
             valueSchemaLocation=None
@@ -325,7 +328,7 @@ def _append_nested_feature_specifications(sspec: ServiceSpecification, feature_s
                 featureSpecRelationship=[],
                 validFor=TimePeriod(
                     endDateTime=None,
-                    startDateTime="1970-01-01T00:00:00"
+                    startDateTime=_VALID_FROM
                 )
             )
             parent_feature_specification.featureSpecRelationship.append(
@@ -334,7 +337,7 @@ def _append_nested_feature_specifications(sspec: ServiceSpecification, feature_s
                     relationshipType="composedOf",
                     validFor=TimePeriod(
                         endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
+                        startDateTime=_VALID_FROM
                     )
                 )
             )
@@ -356,7 +359,7 @@ def _append_nested_feature_specifications(sspec: ServiceSpecification, feature_s
                 featureSpecRelationship=[],
                 validFor=TimePeriod(
                     endDateTime=None,
-                    startDateTime="1970-01-01T00:00:00"
+                    startDateTime=_VALID_FROM
                 )
             )
             parent_feature_specification.featureSpecRelationship.append(
@@ -365,7 +368,7 @@ def _append_nested_feature_specifications(sspec: ServiceSpecification, feature_s
                     relationshipType="composedOf",
                     validFor=TimePeriod(
                         endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
+                        startDateTime=_VALID_FROM
                     )
                 )
             )
@@ -386,7 +389,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
             href="/tmf-api/serviceCatalogManagement/v4/serviceSpecification/{std.uri.quote(k, safe='')}",
             description="{v.description} Service Specification",
             isBundle=False,
-            lastUpdate="2025-11-01T00:00:00",
+            lastUpdate=_CATALOG_LAST_UPDATE,
             lifecycleStatus="active",
             name="{v.name} Service Specification",
             version="2025-11-01",
@@ -402,7 +405,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
             targetEntitySchema=None,
             validFor=TimePeriod(
                 endDateTime=None,
-                startDateTime="1970-01-01T00:00:00"
+                startDateTime=_VALID_FROM
             ),
             type="CustomerFacingServiceSpecification"
         )
@@ -429,7 +432,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     characteristicValueSpecification=[],
                     validFor=TimePeriod(
                         endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
+                        startDateTime=_VALID_FROM
                     ),
                     type="CharacteristicSpecification",
                     valueSchemaLocation=None  # When to set this?
@@ -443,7 +446,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                                 isDefault=enum_value == child.default,
                                 validFor=TimePeriod(
                                     endDateTime=None,
-                                    startDateTime="1970-01-01T00:00:00"
+                                    startDateTime=_VALID_FROM
                                 ),
                                 type="CharacteristicValueSpecification"
                             )
@@ -456,7 +459,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                             isDefault=True,
                             validFor=TimePeriod(
                                 endDateTime=None,
-                                startDateTime="1970-01-01T00:00:00"
+                                startDateTime=_VALID_FROM
                             ),
                             type="CharacteristicValueSpecification"
                         )
@@ -481,7 +484,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     characteristicValueSpecification=[],
                     validFor=TimePeriod(
                         endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
+                        startDateTime=_VALID_FROM
                     ),
                     type="CharacteristicSpecification",
                     valueSchemaLocation=None  # When to set this?
@@ -496,7 +499,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                                 isDefault=enum_value in child_default if child_default is not None else False,
                                 validFor=TimePeriod(
                                     endDateTime=None,
-                                    startDateTime="1970-01-01T00:00:00"
+                                    startDateTime=_VALID_FROM
                                 ),
                                 type="CharacteristicValueSpecification"
                             )
@@ -510,7 +513,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                                 isDefault=True,
                                 validFor=TimePeriod(
                                     endDateTime=None,
-                                    startDateTime="1970-01-01T00:00:00"
+                                    startDateTime=_VALID_FROM
                                 ),
                                 type="CharacteristicValueSpecification"
                             )
@@ -534,7 +537,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     featureSpecRelationship=[],
                     validFor=TimePeriod(
                         endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
+                        startDateTime=_VALID_FROM
                     )
                 )
                 _append_feature_spec_characteristics(feature_specification, child)
@@ -556,7 +559,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     featureSpecRelationship=[],
                     validFor=TimePeriod(
                         endDateTime=None,
-                        startDateTime="1970-01-01T00:00:00"
+                        startDateTime=_VALID_FROM
                     )
                 )
                 _append_feature_spec_characteristics(feature_specification, child)

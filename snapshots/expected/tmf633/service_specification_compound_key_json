@@ -4,7 +4,7 @@
         "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fnetinfra%2Frouter",
         "description": "Network Infrastructure Router Service Specification",
         "isBundle": false,
-        "lastUpdate": "2025-11-01T00:00:00",
+        "lastUpdate": "2025-11-01T00:00:00Z",
         "lifecycleStatus": "active",
         "name": "Router Service Specification",
         "version": "2025-11-01",
@@ -20,7 +20,7 @@
                 "name": "region",
                 "valueType": "string",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             },
@@ -35,7 +35,7 @@
                 "name": "name",
                 "valueType": "string",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             },
@@ -54,7 +54,7 @@
                         "isDefault": true,
                         "valueType": "string",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "value": "Cisco",
                         "@type": "CharacteristicValueSpecification"
@@ -63,20 +63,20 @@
                         "isDefault": false,
                         "valueType": "string",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "value": "Juniper",
                         "@type": "CharacteristicValueSpecification"
                     }
                 ],
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             }
         ],
         "validFor": {
-            "startDateTime": "1970-01-01T00:00:00"
+            "startDateTime": "1970-01-01T00:00:00Z"
         },
         "@type": "CustomerFacingServiceSpecification"
     }

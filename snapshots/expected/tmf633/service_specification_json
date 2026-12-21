@@ -4,7 +4,7 @@
         "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fedge-device%2Faccess-interface",
         "description": "Access Interface of Edge Device Service Specification",
         "isBundle": false,
-        "lastUpdate": "2025-11-01T00:00:00",
+        "lastUpdate": "2025-11-01T00:00:00Z",
         "lifecycleStatus": "active",
         "name": "Access Interface Service Specification",
         "version": "2025-11-01",
@@ -20,7 +20,7 @@
                 "name": "interface-name",
                 "valueType": "string",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             },
@@ -35,13 +35,13 @@
                 "name": "speed",
                 "valueType": "integer",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             }
         ],
         "validFor": {
-            "startDateTime": "1970-01-01T00:00:00"
+            "startDateTime": "1970-01-01T00:00:00Z"
         },
         "@type": "CustomerFacingServiceSpecification"
     },
@@ -50,7 +50,7 @@
         "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fnetinfra%2Frouter",
         "description": "Network Infrastructure Router Service Specification",
         "isBundle": false,
-        "lastUpdate": "2025-11-01T00:00:00",
+        "lastUpdate": "2025-11-01T00:00:00Z",
         "lifecycleStatus": "active",
         "name": "Router Service Specification",
         "version": "2025-11-01",
@@ -73,7 +73,7 @@
                         "name": "admin-distance",
                         "valueType": "integer",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "@type": "FeatureSpecificationCharacteristic"
                     }
@@ -83,12 +83,12 @@
                         "name": "routing-options/neighbor-group",
                         "relationshipType": "composedOf",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         }
                     }
                 ],
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 }
             },
             {
@@ -109,7 +109,7 @@
                         "name": "group-name",
                         "valueType": "string",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "@type": "FeatureSpecificationCharacteristic"
                     },
@@ -124,13 +124,13 @@
                         "name": "remote-as",
                         "valueType": "integer",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "@type": "FeatureSpecificationCharacteristic"
                     }
                 ],
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 }
             }
         ],
@@ -146,7 +146,7 @@
                 "name": "name",
                 "valueType": "string",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             },
@@ -161,7 +161,7 @@
                 "name": "model",
                 "valueType": "string",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             },
@@ -176,7 +176,7 @@
                 "name": "capacity",
                 "valueType": "integer",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             },
@@ -195,7 +195,7 @@
                         "isDefault": true,
                         "valueType": "string",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "value": "Cisco",
                         "@type": "CharacteristicValueSpecification"
@@ -204,7 +204,7 @@
                         "isDefault": false,
                         "valueType": "string",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "value": "Juniper",
                         "@type": "CharacteristicValueSpecification"
@@ -213,14 +213,14 @@
                         "isDefault": false,
                         "valueType": "string",
                         "validFor": {
-                            "startDateTime": "1970-01-01T00:00:00"
+                            "startDateTime": "1970-01-01T00:00:00Z"
                         },
                         "value": "Nokia",
                         "@type": "CharacteristicValueSpecification"
                     }
                 ],
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             },
@@ -234,13 +234,13 @@
                 "name": "qos-profiles",
                 "valueType": "stringArray",
                 "validFor": {
-                    "startDateTime": "1970-01-01T00:00:00"
+                    "startDateTime": "1970-01-01T00:00:00Z"
                 },
                 "@type": "CharacteristicSpecification"
             }
         ],
         "validFor": {
-            "startDateTime": "1970-01-01T00:00:00"
+            "startDateTime": "1970-01-01T00:00:00Z"
         },
         "@type": "CustomerFacingServiceSpecification"
     }

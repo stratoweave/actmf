@@ -28,7 +28,7 @@ def _compact_tmf_json(data: ?value) -> ?value:
             compacted_item = _compact_tmf_json(item)
             if compacted_item is None:
                 continue
-            if isinstance(compacted_item, list) and len(compacted_item) == 0:
+            if key != "value" and isinstance(compacted_item, list) and len(compacted_item) == 0:
                 continue
             compacted[key] = compacted_item
         return compacted
@@ -334,9 +334,13 @@ def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, serv
             if spec_id not in tmf_spec:
                 raise ValueError("Invalid service id {sid}: {spec_id} is not a service specification")
             service = Service.from_gdata(s)
-            _derive_feature_relationships(service.feature)
             config = layer_config
+            # Embedded supporting services store characteristic metadata only.
+            # Resolve values from the actual service ancestors on this path.
+            ancestors: dict[str, ygdata.Node] = {}
+            ancestor_id = ""
             for path_element in sid_segments[:-1]:
+                ancestor_id = _append_xpath_segment(ancestor_id, path_element)
                 parsed = _parse_xpath_segment(path_element)
                 # TODO: include namespace qualifier in service id path (like in JSON, module name)
                 schema = schema.get(parsed.name)
@@ -352,25 +356,24 @@ def _get_service_json(layer_config: ygdata.Node, top_schema: yschema.DRoot, serv
                         config = entry
                 else:
                     config = config.children[schema.gname]
+                if cfs.is_tmf_cfs_service(schema) and isinstance(config, ygdata.Container):
+                    ancestors[ancestor_id] = config
 
             last_path_element = sid_segments[-1]
             last_parsed = _parse_xpath_segment(last_path_element)
             schema = schema.get(last_parsed.name)
             config = config.children[schema.gname]
             if isinstance(config, ygdata.List):
-                if multiple:
-                    for element in config.elements.values():
-                        if _list_entry_matches_xpath_keys(element, config.keys, last_parsed.key_values):
-                            add_leaf_properties_to_service_characteristics(element, service)
-                            _normalize_service_hrefs(service)
-                            services_json.append(service.to_json())
-                            break
-                else:
-                    for element in config.elements.values():
-                        if _list_entry_matches_xpath_keys(element, config.keys, last_parsed.key_values):
-                            add_leaf_properties_to_service_characteristics(element, service)
-                            _normalize_service_hrefs(service)
-                            return service.to_json()
+                for element in config.elements.values():
+                    if not _list_entry_matches_xpath_keys(element, config.keys, last_parsed.key_values):
+                        continue
+                    add_leaf_properties_to_service_characteristics(element, service)
+                    _populate_supporting_services(service.supportingService, ancestors)
+                    _normalize_service_hrefs(service)
+                    if not multiple:
+                        return service.to_json()
+                    services_json.append(service.to_json())
+                    break
 
     if multiple:
         return services_json
@@ -568,8 +571,7 @@ def _json_safe_value(v):
         return _value_to_xpath_string(v)
     return ygdata.json_val(v)
 
-def _add_leaf_properties_to_characteristics(gd: ygdata.Node, characteristics: list[Characteristic]) -> None:
-
+def _response_characteristics(gd: ?ygdata.Node, characteristics: list[Characteristic]) -> list[Characteristic]:
     if isinstance(gd, ygdata.Container):
         for k, v in gd.children.items():
             if isinstance(v, ygdata.Leaf):
@@ -584,6 +586,8 @@ def _add_leaf_properties_to_characteristics(gd: ygdata.Node, characteristics: li
                         chr.valueType = cfs.gdata_type_to_tmf_type(v)
                         chr.value = [_json_safe_value(e.val) for e in v.entries]
                         break
+    # A characteristic without its destination leaf has no value to report.
+    return [c for c in characteristics if c.value is not None]
 
 def _get_feature_gdata(gd: ygdata.Node, feature_id: ?str) -> ?ygdata.Node:
     if isinstance(feature_id, str):
@@ -624,12 +628,26 @@ def _get_feature_gdata(gd: ygdata.Node, feature_id: ?str) -> ?ygdata.Node:
                 return None
         return current
 
+def _response_features(gd: ?ygdata.Node, features: list[Feature]) -> list[Feature]:
+    if gd is not None:
+        for feature in features:
+            feature_gd = _get_feature_gdata(gd, feature.id)
+            feature.featureCharacteristic = _response_characteristics(feature_gd, feature.featureCharacteristic)
+        _derive_feature_relationships(features)
+        return features
+    return []
+
 def add_leaf_properties_to_service_characteristics(gd: ygdata.Node, service: Service) -> None:
-    _add_leaf_properties_to_characteristics(gd, service.serviceCharacteristic)
-    for feature in service.feature:
-        feature_gd = _get_feature_gdata(gd, feature.id)
-        if feature_gd is not None:
-            _add_leaf_properties_to_characteristics(feature_gd, feature.featureCharacteristic)
+    service.serviceCharacteristic = _response_characteristics(gd, service.serviceCharacteristic)
+    service.feature = _response_features(gd, service.feature)
+
+def _populate_supporting_services(services: list[ServiceRefOrValue], ancestors: dict[str, ygdata.Node]) -> None:
+    for service in services:
+        sid = service.id
+        gd = ancestors.get(sid) if sid is not None else None
+        service.serviceCharacteristic = _response_characteristics(gd, service.serviceCharacteristic)
+        service.feature = _response_features(gd, service.feature)
+        _populate_supporting_services(service.supportingService, ancestors)
 
 def get_opt_obj(d: dict[str, ?value], key: str) -> ?dict[str, ?value]:
     v = d.get(key)
@@ -3009,6 +3027,9 @@ def _payload_get_json_edge_device_access_interface_vlan():
         })
     })
     data = get_service_list_json(layer_config, top_schema)
+    testing.assertEqual(len(data), 1)
+    item = get_service_json(layer_config, top_schema, get_str(data[0], "id"))
+    testing.assertEqual(test_swagger.encode_resource(item), std.json.encode(data[0]))
     return std.json.encode_list(data, pretty=True)
 
 def _test_json_to_gdata_compound_router_key():
@@ -3092,6 +3113,53 @@ def _test_feature_relationships_from_paths():
     first = std.json.encode_list([f.to_json() for f in features])
     _derive_feature_relationships(features)
     testing.assertEqual(std.json.encode_list([f.to_json() for f in features]), first)
+
+    # A missing parent must not make a grandchild a direct child.
+    _derive_feature_relationships([root, child])
+    testing.assertEqual(len(root.featureRelationship), 0)
+
+def _test_empty_container_features_roundtrip():
+    schema = yang.compile([tmf_yang.ietf_yang_tmf_map, r"""module netinfra {
+        yang-version "1.1";
+        namespace "http://example.com/netinfra";
+        prefix ni;
+        import ietf-yang-tmf-map { prefix tmf; }
+        container netinfra {
+            list router {
+                key "name";
+                tmf:cfs-service "Router";
+                leaf name { type string; }
+                container logging { presence "Enable logging"; }
+                container options { leaf metric { type int32; } }
+            }
+        }
+    }"""])
+    body = _swagger_create_request()
+    body["feature"] = [{"id": name, "name": name} for name in ["logging", "options"]]
+    config, sid = json_to_gdata(body, schema)
+    items = get_service_list_json(config, schema)
+    features = get_list(items[0].get("feature"))
+    testing.assertEqual([get_str(f, "id") for f in features], ["logging", "options"])
+    for feature in features:
+        testing.assertEqual("featureCharacteristic" in feature, False)
+    testing.assertEqual(test_swagger.encode_resource(get_service_json(config, schema, sid)), std.json.encode(items[0]))
+
+def _test_supporting_service_characteristic_values():
+    sid = "/device[name='router']"
+    fields = [{"id": name, "name": name} for name in ["active", "count", "tags", "absent"]]
+    parent = ServiceRefOrValue.from_json({"id": sid, "serviceCharacteristic": fields})
+    other = ServiceRefOrValue.from_json({"id": "/device[name='other']", "serviceCharacteristic": fields})
+    entries: list[ygdata.LeafListEntry] = []
+    config = ygdata.Container({
+        _q("active"): ygdata.Leaf(False),
+        _q("count"): ygdata.Leaf(0),
+        _q("tags"): ygdata.LeafList(entries)
+    })
+    _populate_supporting_services([parent, other], {sid: config})
+    values = get_list(_compact_tmf_json_object(parent.to_json()).get("serviceCharacteristic"))
+    testing.assertEqual([get_str(c, "name") for c in values], ["active", "count", "tags"])
+    testing.assertEqual(std.json.encode_list([c["value"] for c in values]), "[false,0,[]]")
+    testing.assertEqual(len(other.serviceCharacteristic), 0)
 
 def _test_json_to_gdata_netinfra_router_nested_features():
     json_data = {
@@ -3549,6 +3617,11 @@ def _payload_get_json_netinfra_router_list_feature_unqualified_identityref_key()
     layer_config, service_id = json_to_gdata(json_data, top_schema)
     data = get_service_json(layer_config, top_schema, service_id)
     if data is not None:
+        # A feature with only child features still carries the composedOf link.
+        restored, restored_id = json_to_gdata(data, top_schema)
+        testing.assertEqual(restored_id, service_id)
+        restored_json = get_service_json(restored, top_schema, restored_id)
+        testing.assertEqual(test_swagger.encode_resource(restored_json), std.json.encode(data))
         return std.json.encode(data, pretty=True)
     return ""
 
@@ -3719,10 +3792,39 @@ def _test_get_json_service_id_outside_service_specification():
             pass
 
 
+def _swagger_640(t: testing.EnvT) -> dict[str, ?value]:
+    doc = test_swagger.load(t, "640")
+    # A feature may group children without having characteristics of its own.
+    # Relax only this field's cardinality in the in-memory test schema.
+    feature = get_obj(get_obj(doc, "definitions"), "Feature")
+    required = feature["required"]
+    if isinstance(required, list):
+        feature["required"] = [name for name in required if isinstance(name, str) and name != "featureCharacteristic"]
+    get_obj(get_obj(feature, "properties"), "featureCharacteristic").pop("minItems")
+    return doc
+
+
+actor _test_swagger_feature_characteristics(t: testing.EnvT):
+    def __startup__():
+        try:
+            doc = _swagger_640(t)
+            feature = get_obj(get_obj(doc, "definitions"), "Feature")
+            testing.assertEqual(test_swagger.check(doc, feature, {"name": "options"}, "feature"), [])
+            testing.assertEqual(test_swagger.check(doc, feature, {"name": "options", "featureCharacteristic": []}, "feature"), [])
+            invalid = {"featureCharacteristic": [{"name": "metric"}]}
+            testing.assertEqual(test_swagger.check(doc, feature, invalid, "feature"), [
+                "feature/name missing required field",
+                "feature/featureCharacteristic/0/value missing required field"
+            ])
+            t.success()
+        except Exception as e:
+            t.failure(e)
+
+
 actor _test_swagger_responses(t: testing.EnvT):
     def __startup__():
         try:
-            test_swagger.check_gets(test_swagger.load(t, "640"), [
+            test_swagger.check_gets(_swagger_640(t), [
                 (r"/service", "get_json_netinfra_router", _payload_get_json_netinfra_router()),
                 (r"/service", "get_json_edge_device_access_interface_vlan", _payload_get_json_edge_device_access_interface_vlan()),
                 (r"/service/{id}", "get_json_netinfra_router_nested_features", _payload_get_json_netinfra_router_nested_features()),
@@ -3750,7 +3852,7 @@ def _swagger_create_request() -> dict[str, ?value]:
 actor _test_swagger_create_roundtrip(t: testing.EnvT):
     def __startup__():
         try:
-            doc = test_swagger.load(t, "640")
+            doc = _swagger_640(t)
             body = _swagger_create_request()
             schema = test_swagger.request_schema(doc, "/service", "post")
             testing.assertEqual(test_swagger.check(doc, schema, body, "POST /service"), [])

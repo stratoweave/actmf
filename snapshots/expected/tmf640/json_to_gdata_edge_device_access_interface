@@ -14,42 +14,9 @@ Container({
     Id('http://stratoweave.org/yang/stratoweave-tmf', 'tmf640'): Container({
       Id('http://stratoweave.org/yang/stratoweave-tmf', 'service'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')], elements=[
         Container({
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf("/edge-device[device-name='AM-CORE-1']"),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'href'): Leaf('/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D'),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'hasStarted'): Leaf(True),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'isBundle'): Leaf(False),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'isServiceEnabled'): Leaf(True),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'isStateful'): Leaf(False),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'name'): Leaf('AM-CORE-1'),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'startMode'): Leaf('1'),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'state'): Leaf('active'),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('Service'),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceSpecification'): Container({
-            Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('/edge-device'),
-            Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('ServiceSpecificationRef'),
-            Id('http://stratoweave.org/yang/stratoweave-tmf', 'referredType'): Leaf('ServiceSpecification')
-          }),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'feature'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'note'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'place'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'relatedEntity'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'relatedParty'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceCharacteristic'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'name')], elements=[
-            Container({
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('device-name'),
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'name'): Leaf('device-name'),
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('Characteristic'),
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'characteristicRelationship'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')])
-            })
-          ]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceOrderItem'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'itemId')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceRelationship'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'relationshipType')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'supportingResource'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
-          Id('http://stratoweave.org/yang/stratoweave-tmf', 'supportingService'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')])
-        }),
-        Container({
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf("/edge-device[device-name='AM-CORE-1']/access-interface[interface-name='GigabitEthernet0/1']"),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'href'): Leaf('/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D%2Faccess-interface%5Binterface-name%3D%27GigabitEthernet0%2F1%27%5D'),
+          Id('http://stratoweave.org/yang/stratoweave-tmf', 'category'): Leaf('CFS'),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'hasStarted'): Leaf(True),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'isBundle'): Leaf(False),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'isServiceEnabled'): Leaf(True),
@@ -61,7 +28,7 @@ Container({
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'serviceSpecification'): Container({
             Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf('/edge-device/access-interface'),
             Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('ServiceSpecificationRef'),
-            Id('http://stratoweave.org/yang/stratoweave-tmf', 'referredType'): Leaf('ServiceSpecification')
+            Id('http://stratoweave.org/yang/stratoweave-tmf', 'referredType'): Leaf('CustomerFacingServiceSpecification')
           }),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'feature'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'note'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
@@ -87,9 +54,8 @@ Container({
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'supportingResource'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')]),
           Id('http://stratoweave.org/yang/stratoweave-tmf', 'supportingService'): List([Id('http://stratoweave.org/yang/stratoweave-tmf', 'id')], elements=[
             Container({
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf("/edge-device[device-name='AM-CORE-1']"),
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'href'): Leaf('/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D'),
-              Id('http://stratoweave.org/yang/stratoweave-tmf', 'name'): Leaf('AM-CORE-1'),
+              Id('http://stratoweave.org/yang/stratoweave-tmf', 'id'): Leaf("/edge-device[device-name='AM-CORE-1']/system"),
+              Id('http://stratoweave.org/yang/stratoweave-tmf', 'href'): Leaf('/tmf-api/ServiceActivationAndConfiguration/v4/service/%2Fedge-device%5Bdevice-name%3D%27AM-CORE-1%27%5D%2Fsystem'),
               Id('http://stratoweave.org/yang/stratoweave-tmf', 'type'): Leaf('ServiceRef'),
               Id('http://stratoweave.org/yang/stratoweave-tmf', 'referredType'): Leaf('Service')
             })

@@ -204,7 +204,7 @@ def _schema_is_key(parent_schema: yschema.DNodeInner, child: yschema.DNodeLeaf) 
 
 def _schema_is_unique(parent_schema: yschema.DNodeInner, child: yschema.DNodeLeaf) -> bool:
     if isinstance(parent_schema, yschema.DList):
-        return child.name in parent_schema.key or child.name in parent_schema.unique
+        return parent_schema.key == [child.name] or child.name in parent_schema.unique
     return False
 
 def _get_type_regex(child_type: yschema.DType) -> ?str:
@@ -1613,6 +1613,33 @@ def _payload_service_specification_compound_key_json():
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, netinfra_schema])
     data = get_service_specification_list_json(top_schema)
     return std.json.encode_list(data, pretty=True)
+
+def _test_list_characteristic_uniqueness():
+    schema = yang.compile([tmf_yang.ietf_yang_tmf_map, r"""module network {
+        yang-version 1.1;
+        namespace "urn:network";
+        prefix n;
+        import ietf-yang-tmf-map { prefix tmf; }
+        list router {
+            key name;
+            tmf:cfs-service "Router";
+            leaf name { type string; }
+            list interface {
+                key "slot port";
+                unique "address vlan";
+                leaf slot { type string; }
+                leaf port { type string; }
+                leaf address { type string; }
+                leaf vlan { type uint16; }
+            }
+        }
+    }"""])
+    spec = _build_service_specifications(schema)[0]
+    testing.assertEqual(spec.specCharacteristic[0].isUnique, True)
+    fields = spec.featureSpecification[0].featureSpecCharacteristic
+    for field in fields:
+        testing.assertEqual(field.isUnique, False, field.name)
+    testing.assertEqual([c.name! for c in fields if c.minCardinality == 1], ["slot", "port"])
 
 
 actor _test_swagger_responses(t: testing.EnvT):

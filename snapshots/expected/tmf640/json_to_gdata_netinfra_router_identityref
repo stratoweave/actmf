@@ -1,0 +1,9 @@
+/netinfra/router[name='ams-core-1']
+Container({
+  Id('http://example.com/netinfra', 'router'): List([Id('http://example.com/netinfra', 'name')], ns='http://example.com/netinfra', module='netinfra', elements=[
+    Container({
+      Id('http://example.com/netinfra', 'name'): Leaf('ams-core-1'),
+      Id('http://example.com/netinfra', 'platform-type'): Leaf(Identityref('router-platform', ns='http://example.com/netinfra', mod='netinfra', pfx='ni'))
+    })
+  ])
+}, ns='http://example.com/netinfra', module='netinfra')

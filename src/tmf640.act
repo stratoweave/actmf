@@ -2096,6 +2096,8 @@ def _test_tmf640_mobile_service():
     test_tmf_payload = {
         "category": "MobileService",
         "description": "Mobile Line ",
+        "serviceDate": "2026-01-01T00:00:00Z",
+        "startDate": "2026-01-01T00:00:00Z",
         "feature": [
             {
                 "id": "1",
@@ -2213,84 +2215,7 @@ def _test_tmf640_mobile_service():
         "@type": "Service"
     }
     service = Service.from_json(test_tmf_payload)
-    testing.assertEqual(service.id, None)
-    testing.assertEqual(service.name, None)
-    testing.assertEqual(service.category, "MobileService")
-    testing.assertEqual(service.description, "Mobile Line ")
-    f0 = service.feature[0]
-    testing.assertEqual(f0.id, "1")
-    testing.assertEqual(f0.isBundle, False)
-    testing.assertEqual(f0.isEnabled, True)
-    testing.assertEqual(f0.name, "Voice")
-    testing.assertEqual(len(f0.featureCharacteristic), 1)
-    fc0 = f0.featureCharacteristic[0]
-    testing.assertEqual(fc0.id, "1")
-    testing.assertEqual(fc0.name, "VoiceFeatureCharacteristic")
-    testing.assertEqual(fc0.valueType, "object")
-    f1 = service.feature[1]
-    testing.assertEqual(f1.id, "2")
-    testing.assertEqual(f1.isEnabled, False)
-    testing.assertEqual(f1.name, "Data")
-    testing.assertEqual(len(f1.featureCharacteristic), 1)
-    fc1 = f1.featureCharacteristic[0]
-    testing.assertEqual(fc1.id, "75")
-    testing.assertEqual(fc1.name, "isGreen")
-    testing.assertEqual(fc1.valueType, "string")
-    f2 = service.feature[2]
-    testing.assertEqual(f2.id, "3")
-    testing.assertEqual(f2.isEnabled, True)
-    testing.assertEqual(f2.name, "Messaging")
-    testing.assertEqual(len(f2.featureCharacteristic), 2)
-    fc2_0 = f2.featureCharacteristic[0]
-    testing.assertEqual(fc2_0.id, "74")
-    testing.assertEqual(fc2_0.name, "incomingSMS")
-    testing.assertEqual(fc2_0.valueType, "string")
-    fc2_1 = f2.featureCharacteristic[1]
-    testing.assertEqual(fc2_1.id, "73")
-    testing.assertEqual(fc2_1.name, "outgoingSMS")
-    testing.assertEqual(fc2_1.valueType, "string")
-    testing.assertEqual(len(service.relatedParty), 2)
-    rp0 = service.relatedParty[0]
-    testing.assertEqual(rp0.id, "78")
-    testing.assertEqual(rp0.name, "TMF Telco")
-    testing.assertEqual(rp0.role, "Service Provider")
-    testing.assertEqual(rp0.referredType, "Organization")
-    rp1 = service.relatedParty[1]
-    testing.assertEqual(rp1.id, "12")
-    testing.assertEqual(rp1.name, "Jean Pontus")
-    testing.assertEqual(rp1.role, "user")
-    testing.assertEqual(rp1.referredType, "Individual")
-    testing.assertEqual(len(service.serviceCharacteristic), 1)
-    testing.assertEqual(service.serviceCharacteristic[0].name, "MSISDN")
-    testing.assertEqual(service.serviceCharacteristic[0].valueType, "string")
-    sspec = service.serviceSpecification
-    if sspec is not None:
-        testing.assertEqual(sspec.id, "cfs45")
-        testing.assertEqual(sspec.name, "c_Mobile")
-        testing.assertEqual(sspec.type, "ServiceSpecificationRef")
-        testing.assertEqual(sspec.referredType, "ServiceSpecification")
-    testing.assertEqual(service.state, "active")
-    testing.assertEqual(len(service.supportingService), 2)
-    ss0 = service.supportingService[0]
-    ss0_sspec = ss0.serviceSpecification
-    if ss0_sspec is not None:
-        testing.assertEqual(ss0_sspec.id, "cfs89")
-        testing.assertEqual(ss0_sspec.href, ".../serviceCatalog/v4/serviceSpecification/cfs89")
-        testing.assertEqual(ss0_sspec.name, "c_MobileSupport")
-        testing.assertEqual(ss0_sspec.type, "ServiceSpecificationRef")
-        testing.assertEqual(ss0_sspec.referredType, "ServiceSpecification")
-    testing.assertEqual(len(ss0.serviceCharacteristic), 1)
-    ss0_sc0 = ss0.serviceCharacteristic[0]
-    testing.assertEqual(ss0_sc0.id, "sd-8")
-    testing.assertEqual(ss0_sc0.name, "IMSI")
-    testing.assertEqual(ss0_sc0.valueType, "string")
-    testing.assertEqual(ss0.state, "active")
-    ss1 = service.supportingService[1]
-    testing.assertEqual(ss1.id, "741-853")
-    testing.assertEqual(ss1.href, "http://serverlocation:port/serviceActivationConfiguration/v4/service/741-853")
-    testing.assertEqual(ss1.referredType, "Service")
-    testing.assertEqual(ss1.type, "ServiceRef")
-    testing.assertEqual(service.type, "Service")
+    return std.json.encode(_compact_tmf_json_object(service.to_json()), pretty=True)
 
 def _test_netinfra_router():
     test_tmf_payload = {
@@ -2598,26 +2523,8 @@ def _test_json_to_gdata_netinfra_router_identityref():
     top_schema = yang.compile([tmf_yang.ietf_yang_tmf_map, yang_schema])
     gd, aggregate_tmf_id = json_to_gdata(json_data, top_schema)
 
-    testing.assertEqual(aggregate_tmf_id, "/netinfra/router[name='ams-core-1']")
-
-    netinfra = gd.children.get(ygdata.Id("http://example.com/netinfra", "netinfra"))
-    if isinstance(netinfra, ygdata.Container):
-        routers = netinfra.children.get(ygdata.Id("http://example.com/netinfra", "router"))
-        if isinstance(routers, ygdata.List):
-            testing.assertEqual(len(routers.elements), 1)
-            router = list(routers.elements.values())[0]
-            if isinstance(router, ygdata.Container):
-                platform_leaf = router.children.get(ygdata.Id("http://example.com/netinfra", "platform-type"))
-                if isinstance(platform_leaf, ygdata.Leaf):
-                    platform_val = platform_leaf.val
-                    if isinstance(platform_val, Identityref):
-                        testing.assertEqual(platform_val.val, "router-platform")
-                        testing.assertEqual(platform_val.ns, "http://example.com/netinfra")
-                        testing.assertEqual(platform_val.mod, "netinfra")
-                        testing.assertEqual(platform_val.pfx, "ni")
-                        return
-
-    testing.error("Expected identityref leaf in router service config")
+    netinfra = gd.children[ygdata.Id("http://example.com/netinfra", "netinfra")]
+    return "{aggregate_tmf_id}\n{netinfra.prsrc()}"
 
 def _netinfra_router_schema() -> yschema.DRoot:
     yang_schema = r"""module netinfra {

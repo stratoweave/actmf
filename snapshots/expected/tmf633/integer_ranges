@@ -1,0 +1,306 @@
+{
+    "id": "/numbers",
+    "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fnumbers",
+    "description": " Service Specification",
+    "isBundle": false,
+    "lastUpdate": "2025-11-01T00:00:00Z",
+    "lifecycleStatus": "active",
+    "name": "Numbers Service Specification",
+    "version": "2025-11-01",
+    "featureSpecification": [
+        {
+            "id": "options",
+            "isBundle": false,
+            "isEnabled": true,
+            "name": "options",
+            "version": "2025-11-01",
+            "featureSpecCharacteristic": [
+                {
+                    "id": "ports",
+                    "configurable": true,
+                    "extensible": false,
+                    "isUnique": false,
+                    "minCardinality": 0,
+                    "name": "ports",
+                    "valueType": "integerArray",
+                    "featureSpecCharacteristicValue": [
+                        {
+                            "rangeInterval": "closed",
+                            "valueFrom": 1,
+                            "valueTo": 65535,
+                            "valueType": "integer",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "@type": "CharacteristicValueSpecification"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "FeatureSpecificationCharacteristic"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            }
+        }
+    ],
+    "specCharacteristic": [
+        {
+            "id": "int8",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "int8",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": -128,
+                    "valueTo": 127,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "int16",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "int16",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": -32768,
+                    "valueTo": 32767,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "int32",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "int32",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": -2147483648,
+                    "valueTo": 2147483647,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "int64",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "int64",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": -9223372036854775808,
+                    "valueTo": 9223372036854775807,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "uint8",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "uint8",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": 0,
+                    "valueTo": 255,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "uint16",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "uint16",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": 0,
+                    "valueTo": 65535,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "uint32",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "uint32",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": 0,
+                    "valueTo": 4294967295,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "uint64",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "maxCardinality": 1,
+            "minCardinality": 0,
+            "name": "uint64",
+            "valueType": "integer",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": 0,
+                    "valueTo": 18446744073709551615,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        },
+        {
+            "id": "offsets",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "minCardinality": 0,
+            "name": "offsets",
+            "valueType": "integerArray",
+            "characteristicValueSpecification": [
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": -20,
+                    "valueTo": -1,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                },
+                {
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "value": 0,
+                    "@type": "CharacteristicValueSpecification"
+                },
+                {
+                    "rangeInterval": "closed",
+                    "valueFrom": 10,
+                    "valueTo": 50,
+                    "valueType": "integer",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        }
+    ],
+    "validFor": {
+        "startDateTime": "1970-01-01T00:00:00Z"
+    },
+    "@type": "CustomerFacingServiceSpecification"
+}

@@ -1,0 +1,134 @@
+{
+    "category": "MobileService",
+    "description": "Mobile Line ",
+    "hasStarted": true,
+    "isBundle": false,
+    "isServiceEnabled": true,
+    "isStateful": false,
+    "serviceDate": "2026-01-01T00:00:00Z",
+    "startDate": "2026-01-01T00:00:00Z",
+    "startMode": "1",
+    "feature": [
+        {
+            "id": "1",
+            "isBundle": false,
+            "isEnabled": true,
+            "name": "Voice",
+            "featureCharacteristic": [
+                {
+                    "id": "1",
+                    "name": "VoiceFeatureCharacteristic",
+                    "valueType": "object",
+                    "value": [
+                        {
+                            "voiceStandard": "enable",
+                            "voWifi": "disable",
+                            "roaming": "enable"
+                        }
+                    ],
+                    "@type": "FeatureCharacteristic"
+                }
+            ],
+            "@type": "Feature"
+        },
+        {
+            "id": "2",
+            "isEnabled": false,
+            "name": "Data",
+            "featureCharacteristic": [
+                {
+                    "id": "75",
+                    "name": "isGreen",
+                    "valueType": "string",
+                    "value": "enable",
+                    "@type": "Characteristic"
+                }
+            ],
+            "@type": "Feature"
+        },
+        {
+            "id": "3",
+            "isEnabled": true,
+            "name": "Messaging",
+            "featureCharacteristic": [
+                {
+                    "id": "74",
+                    "name": "incomingSMS",
+                    "valueType": "string",
+                    "value": "enable",
+                    "@type": "Characteristic"
+                },
+                {
+                    "id": "73",
+                    "name": "outgoingSMS",
+                    "valueType": "string",
+                    "value": "enable",
+                    "@type": "Characteristic"
+                }
+            ],
+            "@type": "Feature"
+        }
+    ],
+    "relatedParty": [
+        {
+            "id": "78",
+            "name": "TMF Telco",
+            "role": "Service Provider",
+            "@type": "RelatedParty",
+            "@referredType": "Organization"
+        },
+        {
+            "id": "12",
+            "name": "Jean Pontus",
+            "role": "user",
+            "@type": "RelatedParty",
+            "@referredType": "Individual"
+        }
+    ],
+    "serviceCharacteristic": [
+        {
+            "id": "89",
+            "name": "MSISDN",
+            "valueType": "string",
+            "value": "415-275-7439",
+            "@type": "Characteristic"
+        }
+    ],
+    "serviceSpecification": {
+        "id": "cfs45",
+        "name": "c_Mobile",
+        "@type": "ServiceSpecificationRef",
+        "@referredType": "ServiceSpecification"
+    },
+    "state": "active",
+    "supportingService": [
+        {
+            "serviceCharacteristic": [
+                {
+                    "id": "sd-8",
+                    "name": "IMSI",
+                    "valueType": "string",
+                    "value": "228 01 21 76510739 ",
+                    "@type": "Characteristic"
+                }
+            ],
+            "serviceSpecification": {
+                "id": "cfs89",
+                "href": ".../serviceCatalog/v4/serviceSpecification/cfs89",
+                "name": "c_MobileSupport",
+                "@type": "ServiceSpecificationRef",
+                "@referredType": "ServiceSpecification"
+            },
+            "state": "active",
+            "@type": "Service",
+            "@referredType": "Service"
+        },
+        {
+            "id": "741-853",
+            "href": "http://serverlocation:port/serviceActivationConfiguration/v4/service/741-853",
+            "@type": "ServiceRef",
+            "@referredType": "Service"
+        }
+    ],
+    "@type": "Service"
+}

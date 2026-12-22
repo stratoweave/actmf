@@ -1,0 +1,139 @@
+{
+    "specifications": [
+        {
+            "id": "/transport",
+            "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Ftransport",
+            "description": " Service Specification",
+            "isBundle": false,
+            "lastUpdate": "2025-11-01T00:00:00Z",
+            "lifecycleStatus": "active",
+            "name": "Transport Service Specification",
+            "version": "2025-11-01",
+            "featureSpecification": [
+                {
+                    "id": "options",
+                    "isBundle": true,
+                    "isEnabled": true,
+                    "name": "options",
+                    "version": "2025-11-01",
+                    "featureSpecCharacteristic": [
+                        {
+                            "id": "tags",
+                            "configurable": true,
+                            "extensible": false,
+                            "isUnique": false,
+                            "minCardinality": 0,
+                            "name": "tags",
+                            "valueType": "stringArray",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "@type": "FeatureSpecificationCharacteristic"
+                        }
+                    ],
+                    "featureSpecRelationship": [
+                        {
+                            "name": "options/path",
+                            "relationshipType": "composedOf",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            }
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    }
+                },
+                {
+                    "id": "options/path",
+                    "isBundle": false,
+                    "isEnabled": true,
+                    "name": "path",
+                    "version": "2025-11-01",
+                    "featureSpecCharacteristic": [
+                        {
+                            "id": "id",
+                            "configurable": true,
+                            "extensible": false,
+                            "isUnique": true,
+                            "maxCardinality": 1,
+                            "minCardinality": 1,
+                            "name": "id",
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "@type": "FeatureSpecificationCharacteristic"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    }
+                }
+            ],
+            "specCharacteristic": [
+                {
+                    "id": "rate",
+                    "configurable": true,
+                    "extensible": false,
+                    "isUnique": false,
+                    "maxCardinality": 1,
+                    "minCardinality": 0,
+                    "name": "rate",
+                    "valueType": "integer",
+                    "characteristicValueSpecification": [
+                        {
+                            "rangeInterval": "closed",
+                            "valueFrom": 0,
+                            "valueTo": 4294967295,
+                            "valueType": "integer",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "@type": "CharacteristicValueSpecification"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "CharacteristicSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "ResourceFacingServiceSpecification"
+        }
+    ],
+    "candidate": {
+        "id": "/transport",
+        "href": "/tmf-api/serviceCatalogManagement/v4/serviceCandidate/%2Ftransport",
+        "description": " Service Candidate",
+        "lastUpdate": "2025-11-01T00:00:00Z",
+        "lifecycleStatus": "active",
+        "name": "Transport Service Candidate",
+        "version": "2025-11-01",
+        "category": [
+            {
+                "id": "default",
+                "href": "/tmf-api/serviceCatalogManagement/v4/serviceCategory/default",
+                "name": "Default Service Category",
+                "version": "2025-11-01",
+                "@type": "ServiceCategoryRef",
+                "@referredType": "ServiceCategory"
+            }
+        ],
+        "serviceSpecification": {
+            "id": "/transport",
+            "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Ftransport",
+            "name": "Transport Service Specification",
+            "version": "2025-11-01",
+            "@type": "ServiceSpecificationRef",
+            "@referredType": "ResourceFacingServiceSpecification"
+        },
+        "validFor": {
+            "startDateTime": "1970-01-01T00:00:00Z"
+        },
+        "@type": "ServiceCandidate"
+    }
+}

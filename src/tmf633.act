@@ -225,7 +225,10 @@ def _integer_value_specification(lower: bigint, upper: bigint) -> Characteristic
         type="CharacteristicValueSpecification"
     )
 
-def _integer_value_specifications(child_type: yschema.DType) -> list[CharacteristicValueSpecification]:
+def _value_specifications(child: yschema.DNodeLeaf) -> list[CharacteristicValueSpecification]:
+    child_type = child.type
+    if isinstance(child_type, yschema.DTypeEnum):
+        return _enum_value_specifications(child, child_type)
     # Compiled ranges include the built-in bounds and any typedef restrictions.
     if isinstance(child_type, yschema.DTypeIntegerSigned):
         signed = child_type.ranges
@@ -236,6 +239,35 @@ def _integer_value_specifications(child_type: yschema.DType) -> list[Characteris
         if unsigned is not None:
             return [_integer_value_specification(bigint(lo), bigint(hi)) for lo, hi in unsigned.ranges]
     return []
+
+def _enum_value_specifications(child: yschema.DNodeLeaf, child_type: yschema.DTypeEnum) -> list[CharacteristicValueSpecification]:
+    default: ?str = None
+    if isinstance(child, yschema.DLeaf) and not child.is_key and child.when is None:
+        default = child.default
+    values = [
+        CharacteristicValueSpecification(
+            value=name,
+            valueType="string",
+            isDefault=name == default,
+            validFor=TimePeriod(endDateTime=None, startDateTime=_VALID_FROM),
+            type="CharacteristicValueSpecification"
+        ) for name in child_type.name_to_val
+    ]
+    # Each enum member is a string. A leaf-list default describes the whole array.
+    if isinstance(child, yschema.DLeafList) and child.when is None and child.min_elements == 0:
+        defaults = child.default
+        inherited = child_type.default
+        if not defaults and isinstance(inherited, str):
+            defaults = [inherited]
+        if defaults:
+            values.append(CharacteristicValueSpecification(
+                value=defaults,
+                valueType="stringArray",
+                isDefault=True,
+                validFor=TimePeriod(endDateTime=None, startDateTime=_VALID_FROM),
+                type="CharacteristicValueSpecification"
+            ))
+    return values
 
 def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: yschema.DNodeLeaf) -> FeatureSpecificationCharacteristic:
     is_key = _schema_is_key(parent_schema, child)
@@ -254,7 +286,7 @@ def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: y
             regex=_get_type_regex(child_type),
             valueType=yang_mapping.yang_type_to_tmf_type(child_type.builtin_type),
             featureSpecCharRelationship=[],
-            featureSpecCharacteristicValue=_integer_value_specifications(child_type),
+            featureSpecCharacteristicValue=_value_specifications(child),
             validFor=TimePeriod(
                 endDateTime=None,
                 startDateTime=_VALID_FROM
@@ -278,7 +310,7 @@ def _get_feature_spec_characteristic(parent_schema: yschema.DNodeInner, child: y
             regex=_get_type_regex(child_type),
             valueType="{yang_mapping.yang_type_to_tmf_type(child_type.builtin_type)}Array",
             featureSpecCharRelationship=[],
-            featureSpecCharacteristicValue=_integer_value_specifications(child_type),
+            featureSpecCharacteristicValue=_value_specifications(child),
             validFor=TimePeriod(
                 endDateTime=None,
                 startDateTime=_VALID_FROM
@@ -375,7 +407,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     regex=_get_type_regex(child_type),  # TODO: What regex flavor does TMF expect?
                     valueType=yang_mapping.yang_type_to_tmf_type(child_type.builtin_type),
                     charSpecRelationship=[],
-                    characteristicValueSpecification=_integer_value_specifications(child_type),
+                    characteristicValueSpecification=_value_specifications(child),
                     validFor=TimePeriod(
                         endDateTime=None,
                         startDateTime=_VALID_FROM
@@ -383,21 +415,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     type="CharacteristicSpecification",
                     valueSchemaLocation=None  # When to set this?
                 )
-                if isinstance(child_type, yschema.DTypeEnum):
-                    for enum_value in child_type.name_to_val:
-                        spec_characteristic.characteristicValueSpecification.append(
-                            CharacteristicValueSpecification(
-                                value=enum_value,
-                                valueType="string",
-                                isDefault=enum_value == child.default,
-                                validFor=TimePeriod(
-                                    endDateTime=None,
-                                    startDateTime=_VALID_FROM
-                                ),
-                                type="CharacteristicValueSpecification"
-                            )
-                        )
-                elif child.default is not None:
+                if not isinstance(child_type, yschema.DTypeEnum) and child.default is not None:
                     spec_characteristic.characteristicValueSpecification.append(
                         CharacteristicValueSpecification(
                             value=child.default,
@@ -427,7 +445,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     regex=_get_type_regex(child_type),  # TODO: What regex flavor does TMF expect?
                     valueType="{yang_mapping.yang_type_to_tmf_type(child_type.builtin_type)}Array",
                     charSpecRelationship=[],
-                    characteristicValueSpecification=_integer_value_specifications(child_type),
+                    characteristicValueSpecification=_value_specifications(child),
                     validFor=TimePeriod(
                         endDateTime=None,
                         startDateTime=_VALID_FROM
@@ -436,21 +454,7 @@ def _build_service_specifications(top_schema: yschema.DRoot, sspec_id: ?str = No
                     valueSchemaLocation=None  # When to set this?
                 )
                 child_default = child.default
-                if isinstance(child_type, yschema.DTypeEnum):
-                    for enum_value in child_type.name_to_val:
-                        spec_characteristic.characteristicValueSpecification.append(
-                            CharacteristicValueSpecification(
-                                value=enum_value,
-                                valueType="string",
-                                isDefault=enum_value in child_default if child_default is not None else False,
-                                validFor=TimePeriod(
-                                    endDateTime=None,
-                                    startDateTime=_VALID_FROM
-                                ),
-                                type="CharacteristicValueSpecification"
-                            )
-                        )
-                elif child_default is not None:
+                if not isinstance(child_type, yschema.DTypeEnum) and child_default is not None:
                     for default_value in child_default:
                         spec_characteristic.characteristicValueSpecification.append(
                             CharacteristicValueSpecification(
@@ -1483,6 +1487,43 @@ def _test_integer_ranges():
     ports = spec.featureSpecification[0].featureSpecCharacteristic[0]
     _assert_integer_interval(ports.featureSpecCharacteristicValue[0], "[1,65535]")
 
+def _test_feature_enumerations():
+    return _payload_feature_enumerations()
+
+def _payload_feature_enumerations():
+    schema = yang.compile([tmf_yang.ietf_yang_tmf_map, r"""module network {
+        yang-version 1.1;
+        namespace "urn:network";
+        prefix n;
+        import ietf-yang-tmf-map { prefix tmf; }
+        typedef family {
+            type enumeration {
+                enum ipv4 { value 4; }
+                enum ipv6 { value 6; }
+            }
+            default ipv4;
+        }
+        container vpn {
+            tmf:cfs-service "VPN";
+            leaf-list allowed { type family; }
+            container routing {
+                leaf protocol {
+                    type enumeration { enum ospf; enum bgp; }
+                    default bgp;
+                }
+                leaf-list families { type family; default ipv6; default ipv4; }
+                leaf preferred { when "../protocol = 'bgp'"; type family; }
+                list limits {
+                    key af;
+                    leaf af { type family; }
+                    leaf-list enabled { type family; min-elements 1; }
+                }
+            }
+        }
+    }"""])
+    data = get_service_specification_json(schema, "/vpn")!
+    return std.json.encode(data, pretty=True)
+
 def _payload_service_specification_json():
     netinfra_schema = r"""module netinfra {
   namespace "http://example.com/netinfra";
@@ -1640,7 +1681,8 @@ actor _test_swagger_catalog_items(t: testing.EnvT):
                 (r"/serviceCategory/{id}", "category", test_swagger.encode_resource(get_service_category_json(root, "default"))),
                 (r"/serviceCandidate/{id}", "candidate", test_swagger.encode_resource(get_service_candidate_json(root, key))),
                 (r"/serviceSpecification/{id}", "specification", test_swagger.encode_resource(get_service_specification_json(root, key))),
-                (r"/serviceSpecification/{id}", "integers", test_swagger.encode_resource(get_service_specification_json(_integer_schema(), "/numbers")))
+                (r"/serviceSpecification/{id}", "integers", test_swagger.encode_resource(get_service_specification_json(_integer_schema(), "/numbers"))),
+                (r"/serviceSpecification/{id}", "enums", _payload_feature_enumerations())
             ])
             t.success()
         except Exception as e:

@@ -1,0 +1,275 @@
+{
+    "id": "/vpn",
+    "href": "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/%2Fvpn",
+    "description": " Service Specification",
+    "isBundle": false,
+    "lastUpdate": "2025-11-01T00:00:00Z",
+    "lifecycleStatus": "active",
+    "name": "VPN Service Specification",
+    "version": "2025-11-01",
+    "featureSpecification": [
+        {
+            "id": "routing",
+            "isBundle": true,
+            "isEnabled": true,
+            "name": "routing",
+            "version": "2025-11-01",
+            "featureSpecCharacteristic": [
+                {
+                    "id": "protocol",
+                    "configurable": true,
+                    "extensible": false,
+                    "isUnique": false,
+                    "maxCardinality": 1,
+                    "minCardinality": 0,
+                    "name": "protocol",
+                    "valueType": "string",
+                    "featureSpecCharacteristicValue": [
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ospf",
+                            "@type": "CharacteristicValueSpecification"
+                        },
+                        {
+                            "isDefault": true,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "bgp",
+                            "@type": "CharacteristicValueSpecification"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "FeatureSpecificationCharacteristic"
+                },
+                {
+                    "id": "families",
+                    "configurable": true,
+                    "extensible": false,
+                    "isUnique": false,
+                    "minCardinality": 0,
+                    "name": "families",
+                    "valueType": "stringArray",
+                    "featureSpecCharacteristicValue": [
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv4",
+                            "@type": "CharacteristicValueSpecification"
+                        },
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv6",
+                            "@type": "CharacteristicValueSpecification"
+                        },
+                        {
+                            "isDefault": true,
+                            "valueType": "stringArray",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": [
+                                "ipv6",
+                                "ipv4"
+                            ],
+                            "@type": "CharacteristicValueSpecification"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "FeatureSpecificationCharacteristic"
+                },
+                {
+                    "id": "preferred",
+                    "configurable": true,
+                    "extensible": false,
+                    "isUnique": false,
+                    "maxCardinality": 1,
+                    "minCardinality": 0,
+                    "name": "preferred",
+                    "valueType": "string",
+                    "featureSpecCharacteristicValue": [
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv4",
+                            "@type": "CharacteristicValueSpecification"
+                        },
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv6",
+                            "@type": "CharacteristicValueSpecification"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "FeatureSpecificationCharacteristic"
+                }
+            ],
+            "featureSpecRelationship": [
+                {
+                    "name": "routing/limits",
+                    "relationshipType": "composedOf",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    }
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            }
+        },
+        {
+            "id": "routing/limits",
+            "isBundle": false,
+            "isEnabled": true,
+            "name": "limits",
+            "version": "2025-11-01",
+            "featureSpecCharacteristic": [
+                {
+                    "id": "af",
+                    "configurable": true,
+                    "extensible": false,
+                    "isUnique": true,
+                    "maxCardinality": 1,
+                    "minCardinality": 1,
+                    "name": "af",
+                    "valueType": "string",
+                    "featureSpecCharacteristicValue": [
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv4",
+                            "@type": "CharacteristicValueSpecification"
+                        },
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv6",
+                            "@type": "CharacteristicValueSpecification"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "FeatureSpecificationCharacteristic"
+                },
+                {
+                    "id": "enabled",
+                    "configurable": true,
+                    "extensible": false,
+                    "isUnique": false,
+                    "minCardinality": 1,
+                    "name": "enabled",
+                    "valueType": "stringArray",
+                    "featureSpecCharacteristicValue": [
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv4",
+                            "@type": "CharacteristicValueSpecification"
+                        },
+                        {
+                            "isDefault": false,
+                            "valueType": "string",
+                            "validFor": {
+                                "startDateTime": "1970-01-01T00:00:00Z"
+                            },
+                            "value": "ipv6",
+                            "@type": "CharacteristicValueSpecification"
+                        }
+                    ],
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "@type": "FeatureSpecificationCharacteristic"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            }
+        }
+    ],
+    "specCharacteristic": [
+        {
+            "id": "allowed",
+            "configurable": true,
+            "extensible": false,
+            "isUnique": false,
+            "minCardinality": 0,
+            "name": "allowed",
+            "valueType": "stringArray",
+            "characteristicValueSpecification": [
+                {
+                    "isDefault": false,
+                    "valueType": "string",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "value": "ipv4",
+                    "@type": "CharacteristicValueSpecification"
+                },
+                {
+                    "isDefault": false,
+                    "valueType": "string",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "value": "ipv6",
+                    "@type": "CharacteristicValueSpecification"
+                },
+                {
+                    "isDefault": true,
+                    "valueType": "stringArray",
+                    "validFor": {
+                        "startDateTime": "1970-01-01T00:00:00Z"
+                    },
+                    "value": [
+                        "ipv4"
+                    ],
+                    "@type": "CharacteristicValueSpecification"
+                }
+            ],
+            "validFor": {
+                "startDateTime": "1970-01-01T00:00:00Z"
+            },
+            "@type": "CharacteristicSpecification"
+        }
+    ],
+    "validFor": {
+        "startDateTime": "1970-01-01T00:00:00Z"
+    },
+    "@type": "CustomerFacingServiceSpecification"
+}
